@@ -1,0 +1,37 @@
+name: Daily animations
+# Runs Freegrass's Nullschool GIF generator every day and publishes the GIFs as this
+# repository's website. GitHub Pages replaces the whole site on each run, so old GIFs
+# never pile up anywhere. The archive lives on YouTube.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["gifs.json", "make_gifs.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install the browser
+        run: |
+          pip install -q playwright pillow
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y -qq xvfb >/dev/null
+      - name: Make the animations (on a virtual screen)
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python make_gifs.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4

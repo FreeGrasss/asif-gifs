@@ -1,0 +1,8 @@
+{
+ "_help": "Which animations to make every day. 'keys' are the menu answers Freegrass's generator asks for, in order. Timeframe: 1 next 5 days, 2 next 5 + last 2, 3 next 5 + last 5, 4 last week. Quick settings: 1 wind, 2 wind + temperature, 3 wind + water vapour (TPW), 4 wind + 3h precipitation, 5 wind + cloud water. Custom ('6'): then overlay number (1-14), height (1 surface, 3 850 hPa, 5 500 hPa, 6 250 hPa), frame rate (2 = 2 hours), wind lines (1 on), playback (1 normal).",
+ "gifs": [
+  {"name": "Wind and temperature, surface", "keys": ["2", "2"]},
+  {"name": "Wind and sea level pressure", "keys": ["2", "6", "10", "1", "2", "1", "1"]},
+  {"name": "Jet stream, 250 hPa", "keys": ["2", "6", "1", "6", "2", "1", "1"]}
+ ]
+}
