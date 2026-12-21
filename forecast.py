@@ -3,7 +3,7 @@
 Forecast maps for the weather page of ASIF Charts: the next ten days over the Arctic, its regions and the Antarctic.
 
 Two models, both free to use:
-- ECMWF IFS, the European model (open data, CC BY 4.0), a quarter of a degree, through ECMWF's own download client.
+- ECMWF IFS, the European model (open data, CC BY 4.0), a quarter of a degree, from ECMWF's open-data files (the copy on Amazon first).
 - GFS, the American model (NOAA, public domain), half a degree, through NOAA's own subsetting service (NOMADS).
 
 For every map an animation (one picture every six hours, ten days) and a still picture of the start.
@@ -43,10 +43,10 @@ AGENT = "ASIF Charts (forum.arctic-sea-ice.net companion site)"
 # 'centre' is in km on the flat map (x to the right, y up), 'half' is half the width in km, 'res' the size of a cell.
 VIEWS = {
     "arctic":    dict(name="Arctic", pole=1, centre=(0, 0), half=4000, res=20),
-    "atlantic":  dict(name="Greenland, Fram Strait and Barents Sea", pole=1, centre=(600, -1250), half=1750, res=10),
-    "pacific":   dict(name="Beaufort, Chukchi and Bering Sea", pole=1, centre=(-1450, 1500), half=1750, res=10),
-    "siberia":   dict(name="Kara, Laptev and East Siberian Sea", pole=1, centre=(1150, 900), half=1750, res=10),
-    "canada":    dict(name="Canadian Archipelago, Baffin Bay and Greenland", pole=1, centre=(-1000, -1100), half=1750, res=10),
+    "atlantic":  dict(name="Greenland Sea, Fram Strait and Barents Sea", pole=1, centre=(1250, -1050), half=1650, res=10),
+    "siberia":   dict(name="Kara, Laptev and East Siberian Sea", pole=1, centre=(450, 1500), half=1700, res=10),
+    "pacific":   dict(name="Beaufort, Chukchi and Bering Sea", pole=1, centre=(-1900, 1000), half=1700, res=10),
+    "canada":    dict(name="Canadian Archipelago, Baffin Bay and Greenland", pole=1, centre=(-800, -1800), half=1700, res=10),
     "antarctic": dict(name="Antarctic", pole=-1, centre=(0, 0), half=4500, res=22.5),
 }
 PLACES = [("North Pole", 90, 0), ("Longyearbyen, Svalbard", 78.25, 15.47), ("Alert, Ellesmere Island", 82.5, -62.33),
@@ -189,27 +189,76 @@ def fake_fields(wanted, steps):
 
 
 # ---------------------------------------------------------------- downloads
-def ecmwf_download():
-    """Returns (run time, {'sfc': path, 'pl': path, 'fix': path})."""
-    from ecmwf.opendata import Client
+ECMWF_BASES = ["https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com", "https://data.ecmwf.int/forecasts"]
+
+
+def fetch(url, start=None, length=None, t=120, tries=4):
+    import urllib.request
     last = None
-    for source in ("aws", "azure", "ecmwf"):
+    for i in range(tries):
         try:
-            client = Client(source=source)
-            run = client.latest(type="fc", step=STEPS[-1], param="2t")
-            d, h = run.strftime("%Y%m%d"), run.hour
-            files = {}
-            for key, req in (("sfc", dict(step=STEPS, param=["msl", "2t", "10u", "10v", "tp", "sf"])),
-                             ("pl", dict(step=STEPS, param=["t", "gh"], levelist=[850, 500])),
-                             ("fix", dict(step=[0], param=["lsm", "sithick"]))):
-                target = WORK / f"ecmwf_{key}.grib2"
-                client.retrieve(date=d, time=h, type="fc", target=str(target), **req)
-                files[key] = target
-                log(f"ECMWF {key}: {target.stat().st_size / 1e6:.0f} MB from {source}")
-            return run, files
+            req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+            if start is not None:
+                req.add_header("Range", f"bytes={start}-{start + length - 1}")
+            with urllib.request.urlopen(req, timeout=t) as r:
+                data = r.read()
+            if start is None or len(data) == length:
+                return data
+            last = RuntimeError("short answer")
         except Exception as e:
             last = e
-            log(f"ECMWF through {source} failed: {e!r}"[:300])
+        time.sleep(3 * (i + 1))
+    raise RuntimeError(f"{url}: {last!r}")
+
+
+def ecmwf_download():
+    """ECMWF's open data: every forecast step is one file with an index that says where each field sits in it,
+    so only the fields that are needed are fetched (a few hundred small pieces, four at a time).
+    Returns (run time, {'sfc': path, 'pl': path, 'fix': path})."""
+    from concurrent.futures import ThreadPoolExecutor
+    want_sfc = {"msl", "2t", "10u", "10v", "tp", "sf"}
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    last = None
+    for base in ECMWF_BASES:
+        for back in range(0, 4):                            # the 00 and 12 UTC runs go ten days ahead
+            run = (now - dt.timedelta(hours=12 * back)).replace(minute=0, second=0, microsecond=0)
+            run = run.replace(hour=run.hour // 12 * 12)
+            stem = f"{base}/{run:%Y%m%d}/{run:%H}z/ifs/0p25/oper/{run:%Y%m%d%H}0000-"
+            try:
+                fetch(f"{stem}{STEPS[-1]}h-oper-fc.index", tries=1, t=30)
+            except Exception as e:
+                last = e
+                continue                                    # this run is not complete yet: take the one before
+            try:
+                jobs = []                                   # (group, step, order, url, offset, length)
+                for step in STEPS:
+                    rows = [json.loads(l) for l in fetch(f"{stem}{step}h-oper-fc.index").decode().splitlines() if l.strip().startswith("{")]
+                    for r in rows:
+                        lev, par = r.get("levtype"), r.get("param")
+                        group = None
+                        if lev == "sfc" and par in want_sfc:
+                            group = "sfc"
+                        elif lev == "pl" and (par, str(r.get("levelist"))) in (("t", "850"), ("gh", "500")):
+                            group = "pl"
+                        elif step == 0 and lev == "sfc" and par in ("lsm", "sithick"):
+                            group = "fix"
+                        if group:
+                            jobs.append((group, step, par, f"{stem}{step}h-oper-fc.grib2", int(r["_offset"]), int(r["_length"])))
+                with ThreadPoolExecutor(4) as pool:
+                    parts = list(pool.map(lambda j: fetch(j[3], j[4], j[5]), jobs))
+                files = {}
+                for group in ("sfc", "pl", "fix"):
+                    files[group] = WORK / f"ecmwf_{group}.grib2"
+                    with open(files[group], "wb") as f:
+                        for j, data in zip(jobs, parts):
+                            if j[0] == group:
+                                f.write(data)
+                log(f"ECMWF run of {run:%Y-%m-%d %H} UTC: {len(jobs)} fields, {sum(len(p) for p in parts) / 1e6:.0f} MB from {base.split('/')[2]}")
+                return run, files
+            except Exception as e:
+                last = e
+                log(f"ECMWF from {base.split('/')[2]}: {e!r}"[:300])
+                break
     raise RuntimeError(f"ECMWF open data not reached: {last!r}")
 
 
@@ -255,7 +304,7 @@ def ramp(stops):
 
 
 TEMP_LEVELS = np.arange(-50, 31, 2)
-TEMP_CMAP = ramp([(-50, "#2b0a4a"), (-40, "#7b2fa3"), (-32, "#3b3fb0"), (-22, "#2a78d2"), (-12, "#62b7e8"), (-4, "#c5e8f5"), (0, "#f4fbfd"),
+TEMP_CMAP = ramp([(-50, "#f3d3ee"), (-42, "#c98bd6"), (-34, "#8a5cc7"), (-26, "#4a63cf"), (-18, "#3f93dc"), (-10, "#86cbec"), (-3, "#d9f0f9"), (0, "#f4fbfd"),
                   (0.01, "#fff8c9"), (6, "#fbd25a"), (14, "#f08a2b"), (22, "#d53a1e"), (30, "#7d0b0b")])
 WIND_LEVELS = np.arange(0, 33, 2)
 WIND_CMAP = ramp([(0, "#f7fbfd"), (4, "#cfe6f3"), (8, "#8fd0a8"), (12, "#f2e05c"), (16, "#f4a13a"), (20, "#e0452a"), (26, "#a3128a"), (32, "#3d0a5c")])
@@ -280,6 +329,15 @@ def extremes(field, cell_km, window_km=700):
     edge = 2
     keep = lambda pts: [((j + 0.5) * block, (i + 0.5) * block, small[i, j]) for i, j in pts if edge <= i < n - edge and edge <= j < n - edge]
     return keep(lows), keep(highs)
+
+
+def smooth(a, k):
+    """Running mean over (2k+1) x (2k+1) cells."""
+    pad = np.pad(a, k, mode="edge")
+    c = np.cumsum(np.cumsum(pad, axis=0), axis=1)
+    c = np.pad(c, ((1, 0), (1, 0)))
+    n = 2 * k + 1
+    return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) / (n * n)
 
 
 class Map:
@@ -328,11 +386,14 @@ class Map:
             x, y = self.px(sign * np.linspace(40, 88, 60), np.full(60, lon))
             self.ax.plot(x, y, color="#33475b", lw=0.4, alpha=0.45, zorder=3)
 
-    def coast(self, land, ice=None):
-        self.ax.contour(land, [0.5], colors="#1c2b39", linewidths=0.8, zorder=4)
-        if ice is not None:
-            self.ax.contour(ice, [0.5], colors="white", linewidths=1.6, zorder=4)
-            self.ax.contour(ice, [0.5], colors="#0b3c5d", linewidths=0.7, linestyles="dashed", zorder=4)
+    def coast(self, land, ice=None, tint=False):
+        if tint:                                            # land in a soft grey, where the colours leave the map white
+            self.ax.imshow(np.ma.masked_less(land, 0.5), cmap=ListedColormap(["#ece8df"]), interpolation="nearest", extent=(0, self.n, self.n, 0), zorder=0.5)
+        self.ax.contour(land, [0.5], colors="#16222e", linewidths=1.0, zorder=4)
+        if ice is not None:                                 # the ice edge only where it runs through open sea, not along the coast
+            at_sea = np.ma.masked_where(smooth(land, 2) > 0.02, ice)
+            self.ax.contour(at_sea, [0.5], colors="white", linewidths=2.2, zorder=4)
+            self.ax.contour(at_sea, [0.5], colors="#0b3c5d", linewidths=0.9, linestyles="dashed", zorder=4)
         for name, lat, lon in PLACES:
             if lat * self.v["pole"] < 0 or self.key in ("arctic", "antarctic") and abs(lat) != 90:
                 continue
@@ -392,7 +453,7 @@ class Video:
     def __init__(self, path, size):
         self.path = path
         self.p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{size[0]}x{size[1]}", "-r", str(FPS),
-                                   "-i", "-", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "21",
+                                   "-i", "-", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "24",
                                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
 
     def add(self, rgba):
@@ -427,7 +488,7 @@ def animate(kind, view_key, model, run, data, fixed, items):
         m = Map(view_key, PREC_LEVELS, ListedColormap(SNOW_COLOURS), "Snow, mm of water per six hours",
                 second=(PREC_LEVELS, ListedColormap(RAIN_COLOURS), "Rain, mm per six hours"))
         m.ax.set_facecolor("white")
-    m.coast(fixed["land"], fixed.get("ice") if kind != "upper" else None)
+    m.coast(fixed["land"], fixed.get("ice") if kind != "upper" else None, tint=kind == "precip")
     m.title.set_text(f"{title}: {model}")
     m.credit.set_text(credit + (". Dashed white line: the ice edge at the start" if fixed.get("ice") is not None and kind != "upper" else ""))
     name = f"{view_key}_{kind}_{model.lower()}"
@@ -442,7 +503,7 @@ def animate(kind, view_key, model, run, data, fixed, items):
             if kind == "temp":
                 t = get("2t", 2, s) - 273.15
                 m.im.set_data(t)
-                m.lines(t, [0], colour="#5b1a8c", fmt="", lw=1.0, style="dashed")
+                m.lines(smooth(t, 4), [0], colour="#5b1a8c", fmt="", lw=1.1, style="dashed")
                 m.isobars(p)
             elif kind == "wind":
                 u, w = get("10u", 10, s), get("10v", 10, s)
@@ -490,7 +551,7 @@ def total_precip(view_key, run, data, fixed, stills):
     m = Map(view_key, TOTAL_LEVELS, ListedColormap(SNOW_COLOURS + ["#5a0a5c"]), "Snow, mm of water",
             second=(TOTAL_LEVELS, ListedColormap(RAIN_COLOURS + ["#a3221a"]), "Rain, mm"))
     m.ax.set_facecolor("white")
-    m.coast(fixed["land"], fixed.get("ice"))
+    m.coast(fixed["land"], fixed.get("ice"), tint=True)
     m.im.set_data(np.ma.masked_less(np.where(snow >= rain, snow, 0), TOTAL_LEVELS[0]))
     m.im2.set_data(np.ma.masked_less(np.where(rain > snow, rain, 0), TOTAL_LEVELS[0]))
     m.title.set_text(f"All the snow and rain of the next {last // 24} days: ECMWF")
@@ -559,7 +620,7 @@ def fixed_fields(data, views, land_key=("lsm", 0), ice_key=None):
             f = {"land": sample(caps[side], vk)}
             if ice_key and ice_key in data:
                 ice = sample(next(iter(data[ice_key].values()))[side], vk)
-                f["ice"] = ((ice > 0.05) & (f["land"] < 0.5)).astype(np.float32)
+                f["ice"] = (ice > 0.05).astype(np.float32)
             out[vk] = f
         except Exception as e:
             log(f"no land outline for {vk}: {e!r}")
@@ -570,7 +631,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(exist_ok=True)
     items, stills, runs, series = [], [], {}, {}
-    north = ["arctic", "atlantic", "pacific", "siberia", "canada"]
+    north = ["arctic", "atlantic", "siberia", "pacific", "canada"]
     views = north[:1] if MODE in ("quick", "fake") else north + ["antarctic"]
     plan = {"arctic": ["temp", "wind", "precip", "upper"], "antarctic": ["temp", "wind", "precip"]}
     region_plan = ["temp", "wind", "precip"]

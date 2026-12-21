@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q numpy matplotlib pillow eccodes ecmwf-opendata && (which ffmpeg || sudo apt-get install -y -qq ffmpeg >/dev/null)
+      - run: pip install -q numpy matplotlib pillow eccodes && (which ffmpeg || sudo apt-get install -y -qq ffmpeg >/dev/null)
       - run: python forecast.py $(cat test/forecast.txt)
       - name: Keep the pictures on the 'forecast-test' branch
         if: always()
