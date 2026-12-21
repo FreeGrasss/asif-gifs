@@ -25,11 +25,13 @@
     "6",
     "2",
     "1",
-    "2",
+    "1",
     "2",
     "1"
    ],
-   "now": 24
+   "now": 48,
+   "gif_every": 2,
+   "video_fps": 15
   },
   {
    "group": "At the surface",
@@ -66,9 +68,16 @@
    "name": "Precipitation, 3 hours",
    "keys": [
     "2",
-    "4"
+    "6",
+    "6",
+    "1",
+    "1",
+    "1",
+    "1"
    ],
-   "now": 24
+   "now": 48,
+   "gif_every": 2,
+   "video_fps": 15
   },
   {
    "group": "At the surface",
@@ -126,12 +135,14 @@
     "6",
     "1",
     "6",
-    "2",
+    "1",
     "1",
     "1"
    ],
-   "now": 24,
-   "zoom": 280
+   "now": 48,
+   "zoom": 280,
+   "gif_every": 2,
+   "video_fps": 15
   },
   {
    "group": "The polar vortex",

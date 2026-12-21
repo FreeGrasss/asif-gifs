@@ -1,0 +1,30 @@
+name: Try forecast maps
+# Development lane for forecast.py: runs it with the words in test/forecast.txt and keeps the pictures on the
+# 'forecast-test' branch. Never touches the published site.
+on:
+  push:
+    branches: [main]
+    paths: ["test/forecast.txt"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: try-forecast, cancel-in-progress: true }
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy matplotlib pillow eccodes ecmwf-opendata && (which ffmpeg || sudo apt-get install -y -qq ffmpeg >/dev/null)
+      - run: python forecast.py $(cat test/forecast.txt)
+      - name: Keep the pictures on the 'forecast-test' branch
+        if: always()
+        run: |
+          mkdir -p /tmp/keep && cp site/forecast/*.jpg site/forecast/*.png site/forecast.json /tmp/keep/ 2>/dev/null
+          cp site/forecast/arctic_temp_ecmwf.mp4 site/forecast/atlantic_wind_ecmwf.mp4 /tmp/keep/ 2>/dev/null
+          cd /tmp/keep && git init -q -b forecast-test
+          git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
+          git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Forecast test pictures" || exit 0
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" forecast-test
