@@ -108,7 +108,10 @@ for number, item in enumerate(cfg["gifs"]):
     if number % PARTS != PART:
         continue
     answers = iter(str(k) for k in item["keys"])
-    ZOOM["scale"] = int(item.get("zoom", 1003))
+    # The generator's own zoom is 1003. On GitHub's machines (no graphics card) Nullschool draws anything closer
+    # than about 900 in a washed-out way and without wind lines (tested 21 Dec 2026: 800 and 900 fine, 950 not),
+    # so 900 is the closest view used here.
+    ZOOM["scale"] = int(item.get("zoom", 900))
     ZOOM["centre"] = item.get("centre")
     ZOOM["anim_wait"] = item.get("anim_wait")
 
