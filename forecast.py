@@ -47,6 +47,18 @@ VIEWS = {
     "siberia":   dict(name="Kara, Laptev and East Siberian Sea", pole=1, centre=(450, 1500), half=1700, res=10),
     "pacific":   dict(name="Beaufort, Chukchi and Bering Sea", pole=1, centre=(-1900, 1000), half=1700, res=10),
     "canada":    dict(name="Canadian Archipelago, Baffin Bay and Greenland", pole=1, centre=(-800, -1800), half=1700, res=10),
+    # The world's mountain glaciers, on plain latitude-longitude maps: 'at' is the middle (latitude, longitude),
+    # 'span' half the height in degrees of latitude. 'labels' are glaciers and ice caps to find your way by.
+    "alps":      dict(name="The Alps", group="glaciers", pole=1, at=(46.3, 10.0), span=4.0,
+                      labels=[("Mont Blanc", 45.83, 6.86), ("Aletsch", 46.5, 8.03), ("Pasterze", 47.08, 12.7)]),
+    "highasia":  dict(name="High Asia: Himalaya, Karakoram, Pamir and Tibet", group="glaciers", pole=1, at=(33.5, 84.0), span=10.5,
+                      labels=[("Baltoro (K2)", 35.75, 76.5), ("Khumbu (Everest)", 27.98, 86.92), ("Fedchenko", 38.8, 72.3), ("Lhasa", 29.65, 91.1)]),
+    "alaska":    dict(name="Alaska and the coast ranges", group="glaciers", pole=1, at=(60.0, -144.0), span=6.0,
+                      labels=[("Columbia", 61.1, -147.1), ("Malaspina", 59.9, -140.5), ("Juneau Icefield", 58.6, -134.4), ("Denali", 63.07, -151.0)]),
+    "atlantic_ice": dict(name="Iceland and Norway", group="glaciers", pole=1, at=(65.0, -4.5), span=8.0,
+                      labels=[("Vatnajökull", 64.4, -16.8), ("Jostedalsbreen", 61.7, 7.0), ("Svartisen", 66.65, 14.0)]),
+    "patagonia": dict(name="Patagonia", group="glaciers", pole=-1, at=(-49.0, -73.5), span=6.5,
+                      labels=[("Northern Icefield", -47.0, -73.5), ("Perito Moreno", -50.5, -73.05), ("Cordillera Darwin", -54.6, -69.5)]),
     "antarctic": dict(name="Antarctic", pole=-1, centre=(0, 0), half=4500, res=22.5),
 }
 PLACES = [("North Pole", 90, 0), ("Longyearbyen, Svalbard", 78.25, 15.47), ("Alert, Ellesmere Island", 82.5, -62.33),
@@ -60,7 +72,17 @@ def log(*a):
 
 
 # ---------------------------------------------------------------- the flat maps
+LL_CELLS = 360
+
+
 def view_grid(v):
+    if "at" in v:                                           # a plain latitude-longitude box, square on the screen
+        dlat = 2 * v["span"] / LL_CELLS
+        dlon = dlat / math.cos(math.radians(v["at"][0]))
+        v.update(dlat=dlat, dlon=dlon, res=dlat * 111.2)
+        off = (np.arange(LL_CELLS) + 0.5) - LL_CELLS / 2
+        lon, lat = np.meshgrid(v["at"][1] + off * dlon, v["at"][0] - off * dlat)
+        return lat, lon % 360
     n = int(round(2 * v["half"] / v["res"]))
     off = (np.arange(n) + 0.5) * v["res"] - v["half"]
     x, y = np.meshgrid(v["centre"][0] + off, v["centre"][1] - off)      # row 0 is the top
@@ -87,6 +109,8 @@ def to_xy(v, lat, lon):
 
 def wind_on_map(v, lon, u, w):
     """East and north wind turned into right and up on the map."""
+    if "at" in v:
+        return u, w
     if v["pole"] > 0:
         a = np.radians(lon + 45)
         return u * np.cos(a) - w * np.sin(a), u * np.sin(a) + w * np.cos(a)
@@ -158,8 +182,8 @@ def read_grib(path, wanted):
                 if shift:
                     v = np.roll(v, -shift, axis=1)
                 caps = {}
-                if la0 > 39:
-                    rows = int(round((la0 - 38) / dlat)) + 1
+                if la0 > 39:                                # down to 20 N, so the Himalaya is in it
+                    rows = min(nj, int(round((la0 - 20) / dlat)) + 1)
                     caps["n"] = Cap(np.ascontiguousarray(v[:rows]), la0, dlat, dlon)
                 if la1 < -30:
                     first = max(0, int(round((la0 + 30) / dlat)))
@@ -184,7 +208,7 @@ def fake_fields(wanted, steps):
                     "tp": 0.0004 * s * (1 + wave), "sf": 0.0002 * s * (1 + wave),
                     "lsm": (((np.abs(lat - 72) < 9) & (np.abs(lon - 320) < 18)) | (lat < -70) | ((lat < 75) & (lat > 55) & (lon > 60) & (lon < 150))) * 1.0 + 0 * lon,
                     "sithick": (lat > 72) * 1.5 + 0 * lon}[name].astype(np.float32)
-            out.setdefault((name, level), {})[s] = {"n": Cap(base[:105], 90, 0.5, 0.5), "s": Cap(base[240:], -30, 0.5, 0.5)}
+            out.setdefault((name, level), {})[s] = {"n": Cap(base[:141], 90, 0.5, 0.5), "s": Cap(base[240:], -30, 0.5, 0.5)}
     return out
 
 
@@ -374,10 +398,26 @@ class Map:
         self.ax.set_xlim(0, self.n); self.ax.set_ylim(self.n, 0)
 
     def px(self, lat, lon):
+        if "at" in self.v:
+            v = self.v
+            return ((np.asarray(lon, float) - v["at"][1] + 180) % 360 - 180) / v["dlon"] + self.n / 2, (v["at"][0] - np.asarray(lat, float)) / v["dlat"] + self.n / 2
         x, y = to_xy(self.v, lat, lon)
         return (x - self.v["centre"][0] + self.v["half"]) / self.v["res"], (self.v["centre"][1] + self.v["half"] - y) / self.v["res"]
 
     def graticule(self):
+        if "at" in self.v:
+            v = self.v
+            step = 5 if v["span"] > 5 else 2
+            lat0, lat1 = v["at"][0] - v["span"], v["at"][0] + v["span"]
+            half_lon = v["dlon"] * self.n / 2
+            for lat in range(int(math.floor(lat0 / step)) * step, int(lat1) + 1, step):
+                self.ax.plot([0, self.n], [self.px(lat, v["at"][1])[1]] * 2, color="#33475b", lw=0.4, alpha=0.45, zorder=3)
+                self.ax.text(3, self.px(lat, v["at"][1])[1] - 2, f"{abs(lat)}°{'N' if lat >= 0 else 'S'}", fontsize=6, color="#33475b", zorder=3)
+            lstep = step * (2 if abs(v["at"][0]) > 55 else 1)
+            for lon in range(int(math.floor((v["at"][1] - half_lon) / lstep)) * lstep, int(v["at"][1] + half_lon) + 1, lstep):
+                x = (lon - v["at"][1]) / v["dlon"] + self.n / 2
+                self.ax.plot([x, x], [0, self.n], color="#33475b", lw=0.4, alpha=0.45, zorder=3)
+            return
         sign = self.v["pole"]
         for lat in (50, 60, 70, 80):
             x, y = self.px(np.full(361, sign * lat), np.arange(361))
@@ -394,7 +434,7 @@ class Map:
             at_sea = np.ma.masked_where(smooth(land, 2) > 0.02, ice)
             self.ax.contour(at_sea, [0.5], colors="white", linewidths=2.2, zorder=4)
             self.ax.contour(at_sea, [0.5], colors="#0b3c5d", linewidths=0.9, linestyles="dashed", zorder=4)
-        for name, lat, lon in PLACES:
+        for name, lat, lon in self.v.get("labels", PLACES):
             if lat * self.v["pole"] < 0 or self.key in ("arctic", "antarctic") and abs(lat) != 90:
                 continue
             x, y = self.px(lat, lon)
@@ -633,7 +673,11 @@ def main():
     items, stills, runs, series = [], [], {}, {}
     north = ["arctic", "atlantic", "siberia", "pacific", "canada"]
     views = north[:1] if MODE in ("quick", "fake") else north + ["antarctic"]
+    glaciers = [k for k, v in VIEWS.items() if v.get("group") == "glaciers"]
+    if MODE not in ("quick", "fake"):
+        views = views + glaciers
     plan = {"arctic": ["temp", "wind", "precip", "upper"], "antarctic": ["temp", "wind", "precip"]}
+    plan.update({k: ["temp", "precip"] for k in glaciers})
     region_plan = ["temp", "wind", "precip"]
 
     # --- ECMWF
@@ -643,7 +687,7 @@ def main():
             sfc = fake_fields([("msl", 0), ("2t", 2), ("10u", 10), ("10v", 10), ("tp", 0), ("sf", 0)], STEPS)
             pl = fake_fields([("t", 850), ("gh", 500)], STEPS)
             fix = fake_fields([("lsm", 0), ("sithick", 0)], [0])
-            views = ["arctic", "atlantic", "antarctic"]
+            views = ["arctic", "atlantic", "antarctic", "alps", "highasia", "patagonia"]
         else:
             run, files = ecmwf_download()
             fix = read_grib(files["fix"], {("lsm", 0), ("sithick", 0)})
@@ -665,7 +709,7 @@ def main():
                     t0 = time.time()
                     animate(kinds_name, vk, "ECMWF", run, data, fixed[vk], items)
                     log(f"   {time.time() - t0:.0f} s")
-                    if kinds_name == "precip" and vk in ("arctic", "antarctic"):
+                    if kinds_name == "precip" and (vk in ("arctic", "antarctic") or vk in glaciers):
                         try:
                             total_precip(vk, run, data, fixed[vk], stills)
                         except Exception as e:
@@ -706,7 +750,7 @@ def main():
     (SITE / "forecast.json").write_text(json.dumps({
         "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "runs": {m: f"{r:%Y-%m-%d %H} UTC" for m, r in runs.items()},
-        "views": [{"key": k, "name": VIEWS[k]["name"]} for k in views], "items": items, "stills": stills}, indent=1))
+        "views": [{"key": k, "name": VIEWS[k]["name"], "group": VIEWS[k].get("group", "polar")} for k in views], "items": items, "stills": stills}, indent=1))
     log(f"{len(items)} animations, {sum(i['mb'] for i in items):.0f} MB; {len(stills)} still pictures")
 
 
