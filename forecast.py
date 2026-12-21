@@ -27,6 +27,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import words
 from matplotlib.colors import BoundaryNorm, LinearSegmentedColormap, ListedColormap
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else "all"
@@ -42,6 +43,7 @@ AGENT = "ASIF Charts (forum.arctic-sea-ice.net companion site)"
 # Views. North: Greenland at the bottom, as on the ice maps (45 W points down). South: the Atlantic at the top.
 # 'centre' is in km on the flat map (x to the right, y up), 'half' is half the width in km, 'res' the size of a cell.
 VIEWS = {
+    "nhem":      dict(name="Northern hemisphere", pole=1, centre=(0, 0), half=7400, res=25),
     "arctic":    dict(name="Arctic", pole=1, centre=(0, 0), half=4000, res=20),
     "atlantic":  dict(name="Greenland Sea, Fram Strait and Barents Sea", pole=1, centre=(1250, -1050), half=1650, res=10),
     "siberia":   dict(name="Kara, Laptev and East Siberian Sea", pole=1, centre=(450, 1500), half=1700, res=10),
@@ -182,8 +184,8 @@ def read_grib(path, wanted):
                 if shift:
                     v = np.roll(v, -shift, axis=1)
                 caps = {}
-                if la0 > 39:                                # down to 20 N, so the Himalaya is in it
-                    rows = min(nj, int(round((la0 - 20) / dlat)) + 1)
+                if la0 > 39:                                # down to the equator, so the corners of the hemisphere map are filled
+                    rows = min(nj, int(round(la0 / dlat)) + 1)
                     caps["n"] = Cap(np.ascontiguousarray(v[:rows]), la0, dlat, dlon)
                 if la1 < -30:
                     first = max(0, int(round((la0 + 30) / dlat)))
@@ -207,8 +209,9 @@ def fake_fields(wanted, steps):
                     "10u": 9 * wave + 0 * lat, "10v": 6 * np.cos(np.radians(2 * lon + 5 * s)) + 0 * lat,
                     "tp": 0.0004 * s * (1 + wave), "sf": 0.0002 * s * (1 + wave),
                     "lsm": (((np.abs(lat - 72) < 9) & (np.abs(lon - 320) < 18)) | (lat < -70) | ((lat < 75) & (lat > 55) & (lon > 60) & (lon < 150))) * 1.0 + 0 * lon,
+                    "tcwv": 45 * np.cos(np.radians(lat)) ** 2 + 6 * wave, "u": 30 + 35 * wave, "v": 25 * np.cos(np.radians(3 * lon + 8 * s)) + 0 * lat,
                     "sithick": (lat > 72) * 1.5 + 0 * lon}[name].astype(np.float32)
-            out.setdefault((name, level), {})[s] = {"n": Cap(base[:141], 90, 0.5, 0.5), "s": Cap(base[240:], -30, 0.5, 0.5)}
+            out.setdefault((name, level), {})[s] = {"n": Cap(base[:181], 90, 0.5, 0.5), "s": Cap(base[240:], -30, 0.5, 0.5)}
     return out
 
 
@@ -240,7 +243,8 @@ def ecmwf_download():
     so only the fields that are needed are fetched (a few hundred small pieces, four at a time).
     Returns (run time, {'sfc': path, 'pl': path, 'fix': path})."""
     from concurrent.futures import ThreadPoolExecutor
-    want_sfc = {"msl", "2t", "10u", "10v", "tp", "sf"}
+    want_sfc = {"msl", "2t", "10u", "10v", "tp", "sf", "tcwv"}
+    want_pl = {("t", "850"), ("gh", "500"), ("gh", "250"), ("u", "250"), ("v", "250"), ("u", "850"), ("v", "850")}
     now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     last = None
     for base in ECMWF_BASES:
@@ -262,7 +266,7 @@ def ecmwf_download():
                         group = None
                         if lev == "sfc" and par in want_sfc:
                             group = "sfc"
-                        elif lev == "pl" and (par, str(r.get("levelist"))) in (("t", "850"), ("gh", "500")):
+                        elif lev == "pl" and (par, str(r.get("levelist"))) in want_pl:
                             group = "pl"
                         elif step == 0 and lev == "sfc" and par in ("lsm", "sithick"):
                             group = "fix"
@@ -302,7 +306,7 @@ def gfs_download():
         def url(step):
             return (f"https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p50.pl?dir=%2Fgfs.{d}%2F{h}%2Fatmos&file=gfs.t{h}z.pgrb2full.0p50.f{step:03d}"
                     "&var_PRMSL=on&var_TMP=on&var_HGT=on&var_LAND=on&lev_mean_sea_level=on&lev_2_m_above_ground=on&lev_surface=on"
-                    "&lev_850_mb=on&lev_500_mb=on&subregion=&toplat=90&leftlon=0&rightlon=360&bottomlat=38")
+                    "&lev_850_mb=on&lev_500_mb=on&subregion=&toplat=90&leftlon=0&rightlon=360&bottomlat=0")
         probe = WORK / "gfs_probe.grib2"
         if curl(url(STEPS[-1]), probe) != "200" or probe.stat().st_size < 100000:
             continue                                        # this run is not complete yet: take the one before
@@ -335,6 +339,14 @@ WIND_CMAP = ramp([(0, "#f7fbfd"), (4, "#cfe6f3"), (8, "#8fd0a8"), (12, "#f2e05c"
 PREC_LEVELS = [0.2, 0.5, 1, 2, 4, 6, 10, 15, 25, 40]
 SNOW_COLOURS = ["#dbe9f7", "#b9d3ee", "#93b9e3", "#6a99d6", "#4a77c4", "#3a55ac", "#4a3a9c", "#6a2a8c", "#8a1a7c"]
 RAIN_COLOURS = ["#e2f4d8", "#c2e8b0", "#9bd88a", "#6fc46a", "#44aa50", "#2a8a45", "#1a6a40", "#c9a227", "#d9601a"]
+HEIGHT_LEVELS = np.arange(474, 601, 3)
+HEIGHT_CMAP = ramp([(474, "#3b0a57"), (486, "#7a1fa2"), (498, "#3f2bb8"), (510, "#1f6fe0"), (522, "#22b4e6"), (534, "#25c9a0"), (546, "#5fcf3a"), (558, "#e8e337"),
+                    (570, "#f7a11f"), (582, "#e4361f"), (591, "#a10f2b"), (600, "#5c0a2e")])
+JET_LEVELS = np.arange(20, 101, 5)
+JET_CMAP = ramp([(20, "#ffffff"), (30, "#bfe3f5"), (40, "#5fb4e8"), (50, "#3b6fd4"), (60, "#7b3fc4"), (70, "#c7309c"), (80, "#ee4a3c"), (90, "#f9a01f"), (100, "#ffe94a")])
+MOIST_LEVELS = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 21, 25, 30, 35, 40, 50, 60]
+MOIST_COLOURS = ["#6b4a2b", "#8a6540", "#a98359", "#c5a47a", "#dcc4a0", "#efe2cb", "#e6f2e4", "#bfe3c8", "#8fd0b4", "#5bb8ad", "#3498b0", "#2874ad", "#2c52a3",
+                 "#46379a", "#6a2a94", "#93238a", "#bf2a78", "#e2475f"]
 TOTAL_LEVELS = [1, 2, 5, 10, 15, 20, 30, 40, 60, 80, 120]
 
 
@@ -358,7 +370,7 @@ def extremes(field, cell_km, window_km=700):
 def smooth(a, k):
     """Running mean over (2k+1) x (2k+1) cells."""
     pad = np.pad(a, k, mode="edge")
-    c = np.cumsum(np.cumsum(pad, axis=0), axis=1)
+    c = np.cumsum(np.cumsum(pad, axis=0, dtype=np.float64), axis=1)      # with short numbers the sum loses its last digits and the lines get jagged
     c = np.pad(c, ((1, 0), (1, 0)))
     n = 2 * k + 1
     return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) / (n * n)
@@ -370,7 +382,7 @@ class Map:
         self.key, self.v = view_key, VIEWS[view_key]
         self.lat, self.lon = GRIDS[view_key]
         self.n = self.lat.shape[0]
-        self.fig = plt.figure(figsize=(8, 9.4), dpi=100)
+        self.fig = plt.figure(figsize=(8, 9.4), dpi=100 if "at" in self.v else 125)
         self.ax = self.fig.add_axes([0.01, 0.105, 0.98, 0.98 * 8 / 9.4])
         self.ax.set_axis_off()
         self.norm = BoundaryNorm(levels, cmap.N, extend=extend) if not isinstance(cmap, ListedColormap) else BoundaryNorm(levels, cmap.N)
@@ -419,11 +431,11 @@ class Map:
                 self.ax.plot([x, x], [0, self.n], color="#33475b", lw=0.4, alpha=0.45, zorder=3)
             return
         sign = self.v["pole"]
-        for lat in (50, 60, 70, 80):
+        for lat in ((20, 30, 40, 50, 60, 70, 80) if self.key == "nhem" else (50, 60, 70, 80)):
             x, y = self.px(np.full(361, sign * lat), np.arange(361))
             self.ax.plot(x, y, color="#33475b", lw=0.4, alpha=0.45, zorder=3)
         for lon in range(0, 360, 30):
-            x, y = self.px(sign * np.linspace(40, 88, 60), np.full(60, lon))
+            x, y = self.px(sign * np.linspace(10 if self.key == "nhem" else 40, 88, 60), np.full(60, lon))
             self.ax.plot(x, y, color="#33475b", lw=0.4, alpha=0.45, zorder=3)
 
     def coast(self, land, ice=None, tint=False):
@@ -435,7 +447,7 @@ class Map:
             self.ax.contour(at_sea, [0.5], colors="white", linewidths=2.2, zorder=4)
             self.ax.contour(at_sea, [0.5], colors="#0b3c5d", linewidths=0.9, linestyles="dashed", zorder=4)
         for name, lat, lon in self.v.get("labels", PLACES):
-            if lat * self.v["pole"] < 0 or self.key in ("arctic", "antarctic") and abs(lat) != 90:
+            if lat * self.v["pole"] < 0 or self.key in ("arctic", "antarctic", "nhem") and abs(lat) != 90:
                 continue
             x, y = self.px(lat, lon)
             if 8 < x < self.n - 8 and 8 < y < self.n - 8:
@@ -452,13 +464,15 @@ class Map:
         self.temp = []
 
     def isobars(self, p_hpa, step=4, labels=True):
+        raw, k = p_hpa, {"nhem": 4, "arctic": 2, "antarctic": 2}.get(self.key, 0)
+        p_hpa = smooth(raw, k) if k else raw                # high mountains make a tangle of lines: pressure at sea level is only a calculation there
         cs = self.ax.contour(p_hpa, np.arange(900, 1081, step), colors="#1b1b1b", linewidths=0.6, zorder=5)
         self.temp.append(cs)
         thick = self.ax.contour(p_hpa, np.arange(900, 1081, 20), colors="#1b1b1b", linewidths=1.2, zorder=5)
         self.temp.append(thick)
         self.temp += self.ax.clabel(thick, fmt="%d", fontsize=6.5, inline=True, inline_spacing=2)
         if labels:
-            lows, highs = extremes(p_hpa, self.v["res"])
+            lows, highs = extremes(raw, self.v["res"], 1100 if self.key == "nhem" else 700)
             for pts, letter, colour in ((lows, "L", "#b3261e"), (highs, "H", "#1d4f91")):
                 for x, y, val in pts:
                     self.temp.append(self.ax.text(x, y, letter, ha="center", va="center", fontsize=13, fontweight="bold", color=colour, zorder=7,
@@ -477,7 +491,8 @@ class Map:
         sl = (slice(k // 2, None, k), slice(k // 2, None, k))
         um, wm = wind_on_map(self.v, self.lon[sl], u[sl], w[sl])
         jj, ii = np.meshgrid(np.arange(self.n)[sl[1]] + 0.5, np.arange(self.n)[sl[0]] + 0.5)
-        self.temp.append(self.ax.quiver(jj, ii, um, wm, angles="xy", scale_units="xy", scale=1.15 / (k / 22), width=0.0022, color="#1b1b1b",
+        # the rows of the picture run downwards, so 'up on the map' is minus here (until 21 Dec 2026 the arrows were upside down)
+        self.temp.append(self.ax.quiver(jj, ii, um, -wm, angles="xy", scale_units="xy", scale=1.15 / (k / 22), width=0.0022, color="#1b1b1b",
                                         alpha=0.75, zorder=6, pivot="mid"))
 
     def frame(self):
@@ -493,7 +508,8 @@ class Video:
     def __init__(self, path, size):
         self.path = path
         self.p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{size[0]}x{size[1]}", "-r", str(FPS),
-                                   "-i", "-", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "24",
+                                   "-i", "-", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-g", "8",   # a full picture every eight, so the slider answers at once
+                                  
                                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
 
     def add(self, rgba):
@@ -519,20 +535,29 @@ def animate(kind, view_key, model, run, data, fixed, items):
     get = lambda name, level, s: sample(data[(name, level)][s][side], view_key)
     credit = {"ECMWF": "Data: ECMWF open data (CC BY 4.0)", "GFS": "Data: NOAA GFS"}[model] + f", run of {run:%-d %b %H} UTC. Map: ASIF Charts"
     title = {"temp": "Temperature at 2 m and air pressure", "wind": "Wind at 10 m and air pressure", "precip": "Snow and rain per six hours, and air pressure",
-             "upper": "Temperature at 850 hPa (about 1.5 km up) and the height of 500 hPa"}[kind]
+             "upper": "Temperature at 850 hPa (about 1.5 km up) and the height of 500 hPa",
+             "z500": "Height of 500 hPa (about 5.5 km up) and air pressure at sea level", "jet": "The jet stream: wind at 250 hPa (about 10 km up)",
+             "moist": "Moisture in the air, and the wind at 850 hPa that carries it"}[kind]
     if kind in ("temp", "upper"):
         m = Map(view_key, TEMP_LEVELS, TEMP_CMAP, "°C")
+    elif kind == "z500":
+        m = Map(view_key, HEIGHT_LEVELS, HEIGHT_CMAP, "Height of 500 hPa, in tens of metres. Low (blue): cold air. High (red): warm air")
+        m.im.colorbar.set_ticks(np.arange(480, 601, 12))
+    elif kind == "jet":
+        m = Map(view_key, JET_LEVELS, JET_CMAP, "Wind speed, m/s. Black lines: height of 250 hPa", extend="max")
+    elif kind == "moist":
+        m = Map(view_key, MOIST_LEVELS, ListedColormap(MOIST_COLOURS), "All the water vapour above each place, mm")
     elif kind == "wind":
         m = Map(view_key, WIND_LEVELS, WIND_CMAP, "m/s", extend="max")
     else:
         m = Map(view_key, PREC_LEVELS, ListedColormap(SNOW_COLOURS), "Snow, mm of water per six hours",
                 second=(PREC_LEVELS, ListedColormap(RAIN_COLOURS), "Rain, mm per six hours"))
         m.ax.set_facecolor("white")
-    m.coast(fixed["land"], fixed.get("ice") if kind != "upper" else None, tint=kind == "precip")
+    m.coast(fixed["land"], fixed.get("ice") if kind in ("temp", "wind", "precip") else None, tint=kind == "precip")
     m.title.set_text(f"{title}: {model}")
-    m.credit.set_text(credit + (". Dashed white line: the ice edge at the start" if fixed.get("ice") is not None and kind != "upper" else ""))
+    m.credit.set_text(credit + (". Dashed white line: the ice edge at the start" if fixed.get("ice") is not None and kind in ("temp", "wind", "precip") else ""))
     name = f"{view_key}_{kind}_{model.lower()}"
-    video = Video(OUT / f"{name}.mp4", (800, 940))
+    video = Video(OUT / f"{name}.mp4", m.fig.canvas.get_width_height())
     made = 0
     for n_step, s in enumerate(steps):
         if kind == "precip" and n_step == 0:
@@ -548,8 +573,18 @@ def animate(kind, view_key, model, run, data, fixed, items):
             elif kind == "wind":
                 u, w = get("10u", 10, s), get("10v", 10, s)
                 m.im.set_data(np.hypot(u, w))
-                m.arrows(u, w)
+                m.arrows(u, w, 480 if view_key == "nhem" else 260)
                 m.isobars(p)
+            elif kind == "z500":
+                m.im.set_data(get("gh", 500, s) / 10)
+                m.isobars(p)
+            elif kind == "jet":
+                u, w = get("u", 250, s), get("v", 250, s)
+                m.im.set_data(np.hypot(u, w))
+                m.lines(get("gh", 250, s) / 10, np.arange(900, 1120, 12), lw=0.7)
+            elif kind == "moist":
+                m.im.set_data(get("tcwv", 0, s))
+                m.arrows(get("u", 850, s), get("v", 850, s), 520 if view_key == "nhem" else 290)
             elif kind == "upper":
                 m.im.set_data(get("t", 850, s) - 273.15)
                 m.lines(get("gh", 500, s) / 10, np.arange(450, 620, 6), lw=0.9)
@@ -573,7 +608,7 @@ def animate(kind, view_key, model, run, data, fixed, items):
     plt.close(m.fig)
     if ok and made > 1:
         items.append({"view": view_key, "view_name": v["name"], "kind": kind, "title": title, "model": model, "video": f"forecast/{name}.mp4",
-                      "still": f"forecast/{name}.jpg", "frames": made, "fps": FPS, "step_hours": 6, "run": f"{run:%Y-%m-%d %H} UTC",
+                      "still": f"forecast/{name}.jpg", "frames": made, "fps": FPS, "step_hours": 6, "first_step": steps[1] if kind == "precip" else steps[0], "run": f"{run:%Y-%m-%d %H} UTC",
                       "mb": round((OUT / f"{name}.mp4").stat().st_size / 1e6, 1)})
         log(f"{name}: {made} pictures, {items[-1]['mb']} MB")
     else:
@@ -671,12 +706,13 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(exist_ok=True)
     items, stills, runs, series = [], [], {}, {}
+    text = words.Words()
     north = ["arctic", "atlantic", "siberia", "pacific", "canada"]
-    views = north[:1] if MODE in ("quick", "fake") else north + ["antarctic"]
+    views = ["nhem"] + (north[:1] if MODE in ("quick", "fake") else north + ["antarctic"])
     glaciers = [k for k, v in VIEWS.items() if v.get("group") == "glaciers"]
     if MODE not in ("quick", "fake"):
         views = views + glaciers
-    plan = {"arctic": ["temp", "wind", "precip", "upper"], "antarctic": ["temp", "wind", "precip"]}
+    plan = {"nhem": ["z500", "jet", "moist", "temp"], "arctic": ["temp", "wind", "precip", "z500", "jet", "moist", "upper"], "antarctic": ["temp", "wind", "precip", "z500", "jet", "moist"]}
     plan.update({k: ["temp", "precip"] for k in glaciers})
     region_plan = ["temp", "wind", "precip"]
 
@@ -684,10 +720,10 @@ def main():
     try:
         if MODE == "fake":
             run = dt.datetime(2026, 12, 21, 0)
-            sfc = fake_fields([("msl", 0), ("2t", 2), ("10u", 10), ("10v", 10), ("tp", 0), ("sf", 0)], STEPS)
-            pl = fake_fields([("t", 850), ("gh", 500)], STEPS)
+            sfc = fake_fields([("msl", 0), ("2t", 2), ("10u", 10), ("10v", 10), ("tp", 0), ("sf", 0), ("tcwv", 0)], STEPS)
+            pl = fake_fields([("t", 850), ("gh", 500), ("gh", 250), ("u", 250), ("v", 250), ("u", 850), ("v", 850)], STEPS)
             fix = fake_fields([("lsm", 0), ("sithick", 0)], [0])
-            views = ["arctic", "atlantic", "antarctic", "alps", "highasia", "patagonia"]
+            views = ["nhem", "arctic", "antarctic", "alps"]
         else:
             run, files = ecmwf_download()
             fix = read_grib(files["fix"], {("lsm", 0), ("sithick", 0)})
@@ -695,14 +731,17 @@ def main():
         runs["ECMWF"] = run
         fixed = fixed_fields(fix, views, ice_key=("sithick", 0))
         for kinds_name, wanted in (("temp", {("msl", 0), ("2t", 2)}), ("wind", {("msl", 0), ("10u", 10), ("10v", 10)}),
-                                   ("precip", {("msl", 0), ("tp", 0), ("sf", 0)}), ("upper", {("msl", 0), ("t", 850), ("gh", 500)})):
+                                   ("precip", {("msl", 0), ("tp", 0), ("sf", 0)}), ("upper", {("msl", 0), ("t", 850), ("gh", 500)}),
+                                   ("z500", {("msl", 0), ("gh", 500)}), ("jet", {("msl", 0), ("gh", 250), ("u", 250), ("v", 250)}),
+                                   ("moist", {("msl", 0), ("tcwv", 0), ("u", 850), ("v", 850)})):
             try:
                 if MODE == "fake":
                     data = {**sfc, **pl}
                 else:
-                    data = read_grib(files["pl" if kinds_name == "upper" else "sfc"], wanted - ({("msl", 0)} if kinds_name == "upper" else set()))
-                    if kinds_name == "upper":
-                        data.update(read_grib(files["sfc"], {("msl", 0)}))
+                    at_surface = {k for k in wanted if k[1] < 50}
+                    data = read_grib(files["sfc"], at_surface)
+                    if wanted - at_surface:
+                        data.update(read_grib(files["pl"], wanted - at_surface))
                 for vk in views:
                     if vk not in fixed or kinds_name not in plan.get(vk, region_plan):
                         continue
@@ -714,6 +753,13 @@ def main():
                             total_precip(vk, run, data, fixed[vk], stills)
                         except Exception as e:
                             log(f"total snow and rain for {vk}: {e!r}")
+                for vk in views:                            # the numbers for the forecast in words
+                    if kinds_name in ("temp", "wind", "precip") or (kinds_name == "jet" and vk == "nhem"):
+                        try:
+                            side = "n" if VIEWS[vk]["pole"] > 0 else "s"
+                            text.collect(kinds_name, vk, run, data, next(iter(fix[("lsm", 0)].values()))[side])
+                        except Exception as e:
+                            log(f"words, {vk} {kinds_name}: {e!r}")
                 if kinds_name == "temp":
                     series["ECMWF"] = at_places(data, run)
                 del data
@@ -731,7 +777,13 @@ def main():
             for f in files:
                 for k, per_step in read_grib(f, {("prmsl", 0), ("2t", 2), ("t", 850), ("gh", 500), ("lsm", 0)}).items():
                     data.setdefault(k, {}).update(per_step)
-            fixed = fixed_fields(data, ["arctic"])
+            fixed = fixed_fields(data, ["arctic", "nhem"])
+            try:
+                text.compare(run, data)
+            except Exception as e:
+                log(f"words, comparing the models: {e!r}")
+            if "nhem" in fixed:
+                animate("z500", "nhem", "GFS", run, data, fixed["nhem"], items)
             if "arctic" in fixed:
                 animate("temp", "arctic", "GFS", run, data, fixed["arctic"], items)
                 animate("upper", "arctic", "GFS", run, data, fixed["arctic"], items)
@@ -747,10 +799,21 @@ def main():
     if not items:
         log("nothing was made")
         return
+    said = {}
+    for vk in views:
+        try:
+            w = text.write(vk)
+            if w:
+                said[vk] = w
+                log(f"{vk}, {w['area']}")
+                for head, line in w["lines"]:
+                    log(f"    {head}: {line}")
+        except Exception as e:
+            log(f"words for {vk}: {e!r}")
     (SITE / "forecast.json").write_text(json.dumps({
         "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "runs": {m: f"{r:%Y-%m-%d %H} UTC" for m, r in runs.items()},
-        "views": [{"key": k, "name": VIEWS[k]["name"], "group": VIEWS[k].get("group", "polar")} for k in views], "items": items, "stills": stills}, indent=1))
+        "views": [{"key": k, "name": VIEWS[k]["name"], "group": VIEWS[k].get("group", "polar")} for k in views], "items": items, "stills": stills, "words": said}, indent=1))
     log(f"{len(items)} animations, {sum(i['mb'] for i in items):.0f} MB; {len(stills)} still pictures")
 
 

@@ -23,7 +23,7 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/keep && cp site/forecast/*.jpg site/forecast/*.png site/forecast.json /tmp/keep/ 2>/dev/null || true
-          cp site/forecast/arctic_temp_ecmwf.mp4 site/forecast/atlantic_wind_ecmwf.mp4 /tmp/keep/ 2>/dev/null || true
+          cp site/forecast/nhem_z500_ecmwf.mp4 site/forecast/arctic_temp_ecmwf.mp4 /tmp/keep/ 2>/dev/null || true
           cd /tmp/keep && git init -q -b forecast-test
           git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
           git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Forecast test pictures" || exit 0

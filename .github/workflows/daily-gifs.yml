@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["gifs.json", "make_gifs.py", "merge_parts.py", "forecast.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
+    paths: ["gifs.json", "make_gifs.py", "merge_parts.py", "forecast.py", "words.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
 permissions:
   contents: write   # only for the small 'stills' branch below
   pages: write
