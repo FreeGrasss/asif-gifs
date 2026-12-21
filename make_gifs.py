@@ -99,7 +99,8 @@ def screenshot(self, **kw):
 
 Page.screenshot = screenshot
 
-cfg = json.loads((HERE / "gifs.json").read_text())
+# GIFS_CONFIG points the test workflow (try-gifs.yml) at test/gifs.json; the daily run uses gifs.json
+cfg = json.loads((HERE / os.environ.get("GIFS_CONFIG", "gifs.json")).read_text())
 # Several copies of this script run side by side on GitHub: each takes every PARTS-th animation.
 PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
 index = []

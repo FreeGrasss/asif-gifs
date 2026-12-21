@@ -1,0 +1,35 @@
+{
+ "_help": "Experiments for the 'Try animations' workflow: same fields as gifs.json. Pushing a change to this file makes these animations and puts their still pictures on the 'stills-test' branch. Nothing here reaches the website.",
+ "gifs": [
+  {
+   "group": "Test",
+   "keys": [
+    "2",
+    "2"
+   ],
+   "now": 24,
+   "name": "Temp and wind zoom 950",
+   "zoom": 950
+  },
+  {
+   "group": "Test",
+   "keys": [
+    "2",
+    "2"
+   ],
+   "now": 24,
+   "name": "Temp and wind zoom 900",
+   "zoom": 900
+  },
+  {
+   "group": "Test",
+   "keys": [
+    "2",
+    "2"
+   ],
+   "now": 24,
+   "name": "Temp and wind zoom 800",
+   "zoom": 800
+  }
+ ]
+}
