@@ -27,7 +27,7 @@ jobs:
         run: |
           pip install -q playwright pillow
           python -m playwright install --with-deps chromium
-          sudo apt-get install -y -qq xvfb >/dev/null
+          sudo apt-get install -y -qq xvfb ffmpeg >/dev/null
       - name: Make the animations (on a virtual screen)
         run: xvfb-run -a -s "-screen 0 1280x800x24" python make_gifs.py
       - uses: actions/configure-pages@v5

@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -57,7 +58,16 @@ for item in cfg["gifs"]:
         im.seek(min(frames - 1, 24))          # around "now" in a 'last 2 days + next 5' run with 2-hour steps
         still = im.convert("RGB")
         still.save(SITE / f"{safe}.jpg", "JPEG", quality=88)
-        index.append({"file": out.name, "still": f"{safe}.jpg", "title": f"{item['name']}: {g.stem.split(' - ')[0]}",
+        # A video copy for the site: same frames, but it can be paused, stepped and scrubbed. The GIF stays for the forum.
+        video = ""
+        try:
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out), "-movflags", "+faststart", "-pix_fmt", "yuv420p",
+                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "17",
+                            str(SITE / f"{safe}.mp4")], check=True)
+            video = f"{safe}.mp4"
+        except Exception as e:
+            print(f"!! no video for {out.name}: {e}")
+        index.append({"file": out.name, "video": video, "still": f"{safe}.jpg", "title": f"{item['name']}: {g.stem.split(' - ')[0]}",
                       "mb": round(out.stat().st_size / 1e6, 1), "frames": frames, "width": im.width, "height": im.height,
                       "updated": dt.datetime.utcnow().isoformat(timespec="minutes")})
         print(f"OK {out.name}: {index[-1]['mb']} MB, {frames} frames")
