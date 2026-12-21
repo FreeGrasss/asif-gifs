@@ -103,6 +103,26 @@ Page.screenshot = screenshot
 cfg = json.loads((HERE / os.environ.get("GIFS_CONFIG", "gifs.json")).read_text())
 # Several copies of this script run side by side on GitHub: each takes every PARTS-th animation.
 PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
+
+
+def warm_up():
+    """Open Nullschool once and let it settle before the first animation. Without this, the first animation made
+    on a fresh GitHub machine comes out washed-out and without wind lines (seen 21 Dec 2026); later ones are fine."""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=False)
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            _goto(page, "https://earth.nullschool.net/#current/wind/surface/level/overlay=temp/orthographic=-45.05,89.62,900")
+            _wait(page, 25000)
+            browser.close()
+        print("warm-up done")
+    except Exception as e:
+        print(f"!! warm-up failed: {e}")
+
+
+if os.environ.get("WARM_UP", "1") == "1":
+    warm_up()
 index = []
 for number, item in enumerate(cfg["gifs"]):
     if number % PARTS != PART:

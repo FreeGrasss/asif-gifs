@@ -8,17 +8,7 @@
     "2"
    ],
    "now": 24,
-   "name": "Temp and wind zoom 950",
-   "zoom": 950
-  },
-  {
-   "group": "Test",
-   "keys": [
-    "2",
-    "2"
-   ],
-   "now": 24,
-   "name": "Temp and wind zoom 900",
+   "name": "A first after warm-up zoom 900",
    "zoom": 900
   },
   {
@@ -28,8 +18,18 @@
     "2"
    ],
    "now": 24,
-   "name": "Temp and wind zoom 800",
-   "zoom": 800
+   "name": "B second zoom 900",
+   "zoom": 900
+  },
+  {
+   "group": "Test",
+   "keys": [
+    "2",
+    "2"
+   ],
+   "now": 24,
+   "name": "C third zoom 1003",
+   "zoom": 1003
   }
  ]
 }
