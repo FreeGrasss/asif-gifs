@@ -428,7 +428,7 @@ class Map:
 
     def coast(self, land, ice=None, tint=False):
         if tint:                                            # land in a soft grey, where the colours leave the map white
-            self.ax.imshow(np.ma.masked_less(land, 0.5), cmap=ListedColormap(["#ece8df"]), interpolation="nearest", extent=(0, self.n, self.n, 0), zorder=0.5)
+            self.ax.imshow(np.ma.masked_less(land, 0.5), cmap=ListedColormap(["#ece8df"]), interpolation="nearest", extent=(0, self.n, self.n, 0), zorder=-1)   # under the snow and rain, which are see-through where nothing falls
         self.ax.contour(land, [0.5], colors="#16222e", linewidths=1.0, zorder=4)
         if ice is not None:                                 # the ice edge only where it runs through open sea, not along the coast
             at_sea = np.ma.masked_where(smooth(land, 2) > 0.02, ice)
@@ -595,7 +595,7 @@ def total_precip(view_key, run, data, fixed, stills):
     m.im.set_data(np.ma.masked_less(np.where(snow >= rain, snow, 0), TOTAL_LEVELS[0]))
     m.im2.set_data(np.ma.masked_less(np.where(rain > snow, rain, 0), TOTAL_LEVELS[0]))
     m.title.set_text(f"All the snow and rain of the next {last // 24} days: ECMWF")
-    m.sub.set_text(f"{v['name']}  ·  {run:%-d %b %H} UTC to {run + dt.timedelta(hours=last):%-d %b %H} UTC. The colour shows which of the two is more.")
+    m.sub.set_text(f"{v['name']}  ·  {run:%-d %b %H} UTC to {run + dt.timedelta(hours=last):%-d %b %H} UTC")
     m.credit.set_text(f"Data: ECMWF open data (CC BY 4.0), run of {run:%-d %b %H} UTC. Map: ASIF Charts")
     name = f"{view_key}_total_precip.png"
     m.fig.savefig(OUT / name, dpi=150, facecolor="white")
