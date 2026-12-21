@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageStat
 
 HERE = Path(__file__).resolve().parent
 SITE, WORK = HERE / "site", HERE / "work"
@@ -105,6 +105,38 @@ cfg = json.loads((HERE / os.environ.get("GIFS_CONFIG", "gifs.json")).read_text()
 PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
 
 
+def black_tail(frames):
+    """How many pictures at the end are black. Nullschool sometimes has no data yet for the last hours of a forecast
+    (seen with precipitation); the map is then drawn empty. Black means: the middle of the picture is far darker
+    than in a normal picture of the same animation. Never more than half of the animation."""
+    def brightness(path):
+        return ImageStat.Stat(Image.open(path).convert("L").crop((300, 150, 740, 490))).mean[0]
+    values = [brightness(p) for p in frames]
+    usual = sorted(values)[len(values) // 2]
+    cut = 0
+    for v in reversed(values):
+        if v < 12 and v < 0.35 * usual:
+            cut += 1
+        else:
+            break
+    return cut if cut <= len(values) // 2 else 0
+
+
+def trim_gif(path, keep):
+    """Write the GIF again with only its first 'keep' pictures; the last one keeps the generator's pause at the end."""
+    src = Image.open(path)
+    pause = None
+    pictures, times = [], []
+    for k in range(src.n_frames):
+        src.seek(k)
+        pause = src.info.get("duration", 100)
+        if k < keep:
+            pictures.append(src.copy())
+            times.append(pause)
+    times[-1] = max(times[-1], pause or 0)
+    pictures[0].save(path, save_all=True, append_images=pictures[1:], duration=times, loop=0)
+
+
 def warm_up():
     """Open Nullschool once and let it settle before the first animation. Without this, the first animation made
     on a fresh GitHub machine comes out washed-out and without wind lines (seen 21 Dec 2026); later ones are fine."""
@@ -184,6 +216,16 @@ for number, item in enumerate(cfg["gifs"]):
         fps = round(1000 / max(20, im.info.get("duration", 100)), 2)
         kept = sorted(FRAMES.glob("*.png"))
         sharp = len(kept) == frames                            # every frame was kept in full quality
+        if sharp:
+            cut = black_tail(kept)
+            if cut:
+                print(f"!! {item['name']}: the last {cut} pictures are black (Nullschool has no data there yet), leaving them off")
+                trim_gif(out, frames - cut)
+                for p in kept[frames - cut:]:
+                    p.unlink()
+                kept, frames = kept[:frames - cut], frames - cut
+                im = Image.open(out)
+                now = min(frames - 1, now)
         if sharp:
             still = Image.open(kept[now]).convert("RGB")
         else:
