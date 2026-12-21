@@ -27,8 +27,12 @@ gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 
 cfg = json.loads((HERE / "gifs.json").read_text())
+# Several copies of this script run side by side on GitHub: each takes every PARTS-th animation.
+PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
 index = []
-for item in cfg["gifs"]:
+for number, item in enumerate(cfg["gifs"]):
+    if number % PARTS != PART:
+        continue
     answers = iter(str(k) for k in item["keys"])
 
     def instant(prompt, valid, answers=answers):
@@ -50,12 +54,12 @@ for item in cfg["gifs"]:
         print(f"!! {item['name']} failed: {e}")
         continue
     for g in sorted(set(WORK.glob("*.gif")) - before):
-        safe = item["name"].replace(",", "").replace(" ", "_")
+        safe = item["name"].replace(",", "").replace(".", "").replace(" ", "_")
         out = SITE / f"{safe}.gif"
         shutil.move(str(g), out)
         im = Image.open(out)
         frames = getattr(im, "n_frames", 1)
-        im.seek(min(frames - 1, 24))          # around "now" in a 'last 2 days + next 5' run with 2-hour steps
+        im.seek(min(frames - 1, int(item.get("now", 24))))     # the frame that shows the present moment
         still = im.convert("RGB")
         still.save(SITE / f"{safe}.jpg", "JPEG", quality=88)
         # A video copy for the site: same frames, but it can be paused, stepped and scrubbed. The GIF stays for the forum.
@@ -67,15 +71,12 @@ for item in cfg["gifs"]:
             video = f"{safe}.mp4"
         except Exception as e:
             print(f"!! no video for {out.name}: {e}")
-        index.append({"file": out.name, "video": video, "still": f"{safe}.jpg", "title": f"{item['name']}: {g.stem.split(' - ')[0]}",
+        index.append({"order": number, "group": item.get("group", ""), "name": item["name"], "period": g.stem.split(" - ")[0],
+                      "file": out.name, "video": video, "still": f"{safe}.jpg", "title": f"{item['name']}: {g.stem.split(' - ')[0]}",
                       "mb": round(out.stat().st_size / 1e6, 1), "frames": frames, "width": im.width, "height": im.height,
                       "updated": dt.datetime.utcnow().isoformat(timespec="minutes")})
         print(f"OK {out.name}: {index[-1]['mb']} MB, {frames} frames")
 
-(SITE / "index.json").write_text(json.dumps({"updated": dt.datetime.utcnow().isoformat(timespec="minutes") + " UTC",
-                                             "items": index}, indent=1))
-(SITE / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF animations</title>"
-                                 "<p>Daily animations by Freegrass for <a href='https://freegrasss.github.io/asif-charts-demo/videos.html'>ASIF Charts</a>.</p>"
-                                 + "".join(f"<p><a href='{i['file']}'>{i['title']}</a> ({i['mb']} MB)</p>" for i in index))
-print(f"{len(index)} animations made")
+(SITE / f"part-{PART}.json").write_text(json.dumps(index, indent=1))
+print(f"{len(index)} animations made in part {PART + 1} of {PARTS}")
 sys.exit(0 if index else 1)

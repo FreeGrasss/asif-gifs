@@ -5,7 +5,7 @@ Daily Arctic weather animations by Freegrass, made with his Nullschool GIF gener
 [ASIF Charts](https://freegrasss.github.io/asif-charts-demo/videos.html).
 
 - `gifs.json`: which animations to make. Edit this to add or change one.
-- `make_gifs.py`: runs the generator without a keyboard, makes stills and `index.json`.
+- `make_gifs.py`: runs the generator without a keyboard and makes a still and a video copy of each GIF. Five copies run side by side; `merge_parts.py` puts their work together.
 - `.github/workflows/daily-gifs.yml`: runs three times a day (05:07, 13:07, 21:07 UTC) and publishes the result.
 
 The website is replaced on every run, so no old GIFs are stored. The archive is on YouTube.

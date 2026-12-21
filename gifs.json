@@ -1,8 +1,19 @@
 {
- "_help": "Which animations to make every day. 'keys' are the menu answers Freegrass's generator asks for, in order. Timeframe: 1 next 5 days, 2 next 5 + last 2, 3 next 5 + last 5, 4 last week. Quick settings: 1 wind, 2 wind + temperature, 3 wind + water vapour (TPW), 4 wind + 3h precipitation, 5 wind + cloud water. Custom ('6'): then overlay number (1-14), height (1 surface, 3 850 hPa, 5 500 hPa, 6 250 hPa), frame rate (2 = 2 hours), wind lines (1 on), playback (1 normal).",
+ "_help": "Which animations to make, three times a day. 'keys' are the answers to the menus of Freegrass's generator, in order. Timeframe: 1 next 5 days, 2 next 5 + last 2 days, 3 next 5 + last 5 days, 4 last week. Then a quick setting (1 wind, 2 wind + temperature, 3 water vapour TPW, 4 precipitation 3HPA, 5 cloud water TCW) or 6 for custom: overlay (1 wind, 2 temperature, 3 humidity, 6 precipitation, 8 TPW, 9 TCW, 10 pressure MSLP, 11 misery index), height (1 surface, 2 1000 hPa, 3 850, 4 700, 5 500, 6 250, 7 70, 8 10 hPa), frame rate (2 = every 2 hours, 4 = every 6 hours), wind lines (1 on, 2 off), playback (1 normal, 2 slow). 'now' is the frame that shows the present moment, used for the still picture.",
  "gifs": [
-  {"name": "Wind and temperature, surface", "keys": ["2", "2"]},
-  {"name": "Wind and sea level pressure", "keys": ["2", "6", "10", "1", "2", "1", "1"]},
-  {"name": "Jet stream, 250 hPa", "keys": ["2", "6", "1", "6", "2", "1", "1"]}
+  {"group": "At the surface", "name": "Wind", "keys": ["2", "1"], "now": 24},
+  {"group": "At the surface", "name": "Temperature", "keys": ["2", "2"], "now": 24},
+  {"group": "At the surface", "name": "Sea level pressure", "keys": ["2", "6", "10", "1", "2", "1", "1"], "now": 24},
+  {"group": "At the surface", "name": "Relative humidity", "keys": ["2", "6", "3", "1", "2", "1", "1"], "now": 24},
+  {"group": "At the surface", "name": "Precipitation, 3 hours", "keys": ["2", "4"], "now": 24},
+  {"group": "At the surface", "name": "Water vapour, TPW", "keys": ["2", "3"], "now": 24},
+  {"group": "At the surface", "name": "Cloud water, TCW", "keys": ["2", "5"], "now": 24},
+  {"group": "At the surface", "name": "Misery index, feels like", "keys": ["2", "6", "11", "1", "2", "1", "1"], "now": 24},
+  {"group": "Higher up", "name": "Temperature at 850 hPa, about 1.5 km", "keys": ["2", "6", "2", "3", "2", "1", "1"], "now": 24},
+  {"group": "Higher up", "name": "Wind at 500 hPa, about 5.5 km", "keys": ["2", "6", "1", "5", "2", "1", "1"], "now": 24},
+  {"group": "Higher up", "name": "Jet stream, 250 hPa, about 10 km", "keys": ["2", "6", "1", "6", "2", "1", "1"], "now": 24},
+  {"group": "The polar vortex", "name": "Polar vortex, wind at 10 hPa, about 30 km", "keys": ["3", "6", "1", "8", "4", "1", "2"], "now": 20},
+  {"group": "The polar vortex", "name": "Polar vortex, temperature at 10 hPa", "keys": ["3", "6", "2", "8", "4", "1", "2"], "now": 20},
+  {"group": "The polar vortex", "name": "Lower vortex, wind at 70 hPa, about 18 km", "keys": ["3", "6", "1", "7", "4", "1", "2"], "now": 20}
  ]
 }
