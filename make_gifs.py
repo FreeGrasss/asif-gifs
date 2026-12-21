@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 HERE = Path(__file__).resolve().parent
 SITE, WORK = HERE / "site", HERE / "work"
@@ -127,33 +127,52 @@ index = []
 for number, item in enumerate(cfg["gifs"]):
     if number % PARTS != PART:
         continue
-    answers = iter(str(k) for k in item["keys"])
-    # The generator's own zoom is 1003. On GitHub's machines (no graphics card) Nullschool draws anything closer
-    # than about 900 in a washed-out way and without wind lines (tested 21 Dec 2026: 800 and 900 fine, 950 not),
-    # so 900 is the closest view used here.
-    ZOOM["scale"] = int(item.get("zoom", 900))
+    # The generator's own view (zoom 1003) unless gifs.json gives another.
+    ZOOM["scale"] = int(item.get("zoom", 1003))
     ZOOM["centre"] = item.get("centre")
     ZOOM["anim_wait"] = item.get("anim_wait")
-
-    def instant(prompt, valid, answers=answers):
-        choice = next(answers)
-        print(prompt + choice)
-        return choice
-
-    def enter(prompt, max_choice, answers=answers):
-        choice = int(next(answers))
-        print(prompt + str(choice))
-        return choice
-
-    gen.get_menu_choice_instant, gen.get_menu_choice_enter = instant, enter
+    keys = [str(k) for k in item["keys"]]
+    wind_lines = not (len(keys) >= 6 and keys[1] == "6" and keys[5] == "2")     # custom setting with the lines switched off
     os.chdir(WORK)
-    shutil.rmtree(FRAMES, ignore_errors=True)
-    FRAMES.mkdir()
-    before = set(WORK.glob("*.gif"))
-    try:
-        gen.main()
-    except Exception as e:
-        print(f"!! {item['name']} failed: {e}")
+    failed = False
+    for attempt in (1, 2):
+        answers = iter(keys)
+
+        def instant(prompt, valid, answers=answers):
+            choice = next(answers)
+            print(prompt + choice)
+            return choice
+
+        def enter(prompt, max_choice, answers=answers):
+            choice = int(next(answers))
+            print(prompt + str(choice))
+            return choice
+
+        gen.get_menu_choice_instant, gen.get_menu_choice_enter = instant, enter
+        shutil.rmtree(FRAMES, ignore_errors=True)
+        FRAMES.mkdir()
+        before = set(WORK.glob("*.gif"))
+        try:
+            gen.main()
+        except Exception as e:
+            print(f"!! {item['name']} failed: {e}")
+            failed = True
+            break
+        # Did Nullschool draw properly? A good picture with wind lines is full of fine detail; the washed-out
+        # kind (see warm_up) is smooth. Measured 21 Dec 2026: good 7.9 or more, washed-out 3.5 or less.
+        kept = sorted(FRAMES.glob("*.png"))
+        if attempt == 1 and wind_lines and kept:
+            probe = Image.open(kept[min(len(kept) - 1, int(item.get("now", 24)))]).convert("L").resize((780, 480)).crop((40, 20, 740, 400))
+            detail = sum(abs(p - q) for p, q in zip(probe.getdata(), probe.filter(ImageFilter.GaussianBlur(2)).getdata())) / (700 * 380)
+            print(f"detail in the picture: {detail:.1f}")
+            if detail < 5:
+                print(f"!! {item['name']} came out washed-out, making it once more")
+                for g in set(WORK.glob("*.gif")) - before:
+                    g.unlink()
+                warm_up()
+                continue
+        break
+    if failed:
         continue
     for g in sorted(set(WORK.glob("*.gif")) - before):
         safe = item["name"].replace(",", "").replace(".", "").replace(":", "").replace(" ", "_")
