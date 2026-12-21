@@ -8,6 +8,8 @@ items = []
 for part in sorted(site.glob("part-*.json")):
     items += json.loads(part.read_text())
     part.unlink()
+if not items:
+    raise SystemExit("No animations were made: keeping the site as it is.")
 items.sort(key=lambda i: i["order"])
 (site / "index.json").write_text(json.dumps({"updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
                                              "items": items}, indent=1))
