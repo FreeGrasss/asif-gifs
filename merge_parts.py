@@ -14,6 +14,26 @@ items.sort(key=lambda i: i["order"])
 (site / "index.json").write_text(json.dumps({"updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
                                              "items": items}, indent=1))
 (site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF animations</title>"
-                                 "<p>Daily animations by Freegrass for <a href='https://freegrasss.github.io/asif-charts-demo/videos.html'>ASIF Charts</a>.</p>"
+                                 "<p>Daily animations by Freegrass for <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>ASIF Charts</a>.</p>"
                                  + "".join(f"<p><a href='{i['file']}'>{i['title']}</a> ({i['mb']} MB)</p>" for i in items))
 print(f"{len(items)} animations, {sum(i['mb'] for i in items):.0f} MB of GIFs")
+
+# The forecast maps come from their own job (forecast.py). If it failed this time, the last maps are carried over
+# from the published site, unless they are more than a day and a half old: an old forecast is worse than none.
+if not (site / "forecast.json").exists():
+    import urllib.request
+    base = "https://freegrasss.github.io/asif-gifs/"
+    try:
+        old = json.loads(urllib.request.urlopen(base + "forecast.json", timeout=60).read())
+        made = dt.datetime.strptime(old["updated"], "%Y-%m-%d %H:%M UTC").replace(tzinfo=dt.timezone.utc)
+        if dt.datetime.now(dt.timezone.utc) - made < dt.timedelta(hours=36):
+            (site / "forecast").mkdir(exist_ok=True)
+            names = [i[k] for i in old["items"] for k in ("video", "still")] + [f["file"] for f in old["stills"]]
+            for name in names:
+                (site / name).write_bytes(urllib.request.urlopen(base + name, timeout=120).read())
+            (site / "forecast.json").write_text(json.dumps(old, indent=1))
+            print(f"forecast maps of {old['updated']} carried over ({len(names)} files)")
+        else:
+            print("no new forecast maps, and the old ones are too old to keep")
+    except Exception as e:
+        print(f"no forecast maps this time: {e!r}")

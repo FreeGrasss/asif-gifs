@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["gifs.json", "make_gifs.py", "merge_parts.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
+    paths: ["gifs.json", "make_gifs.py", "merge_parts.py", "forecast.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
 permissions:
   contents: write   # only for the small 'stills' branch below
   pages: write
@@ -40,8 +40,22 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1280x800x24" python make_gifs.py
       - uses: actions/upload-artifact@v4
         with: { name: "part-${{ matrix.part }}", path: site, retention-days: 1 }
+  forecast:
+    # Forecast maps for the weather page (ECMWF and GFS). If this fails, the animations are still published
+    # and the last forecast maps are kept for a day and a half (see merge_parts.py).
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy matplotlib pillow eccodes && (which ffmpeg || sudo apt-get install -y -qq ffmpeg >/dev/null)
+      - run: python forecast.py
+      - uses: actions/upload-artifact@v4
+        with: { name: forecast, path: site, retention-days: 1, if-no-files-found: ignore }
   publish:
-    needs: make
+    needs: [make, forecast]
     if: always()
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
@@ -59,6 +73,7 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/stills && cp site/*.jpg site/index.json /tmp/stills/ 2>/dev/null || exit 0
+          mkdir -p /tmp/stills/forecast && cp site/forecast/*.jpg site/forecast/*.png /tmp/stills/forecast/ 2>/dev/null; cp site/forecast.json /tmp/stills/ 2>/dev/null || true
           cd /tmp/stills && git init -q -b stills
           git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
           git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Stills of the latest animations"
