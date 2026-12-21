@@ -113,6 +113,7 @@ def black_tail(frames):
         return ImageStat.Stat(Image.open(path).convert("L").crop((300, 150, 740, 490))).mean[0]
     values = [brightness(p) for p in frames]
     usual = sorted(values)[len(values) // 2]
+    print(f"brightness of the middle of the picture: usual {usual:.1f}, darkest {min(values):.1f}, last three {' '.join(f'{v:.1f}' for v in values[-3:])}")
     cut = 0
     for v in reversed(values):
         if v < 12 and v < 0.35 * usual:
