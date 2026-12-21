@@ -50,14 +50,18 @@ Page.goto = goto
 from PIL import ImageDraw
 _shot = Page.screenshot
 MOVE = (-40, -64)
+CROP = (80, 0, 1120, 640)          # the part of the browser window the generator keeps
+FRAMES = WORK / "frames"
 
 
 def screenshot(self, **kw):
     out = _shot(self, **kw)
     path, scale = kw.get("path"), ZOOM["scale"]
-    if path and scale <= 300:
-        try:
-            im = Image.open(path).convert("RGB")
+    if not path:
+        return out
+    try:
+        im = Image.open(path).convert("RGB")
+        if scale <= 300:
             r = scale + 4
             cx, cy = im.width // 2, im.height // 2
             box = (cx - r, cy - r, cx + r, cy + r)
@@ -67,8 +71,12 @@ def screenshot(self, **kw):
             im.paste((0, 0, 0), box, mask)
             im.paste(globe, (box[0] + MOVE[0], box[1] + MOVE[1]), mask)
             im.save(path)
-        except Exception as e:
-            print(f"!! could not move the globe in {path}: {e}")
+        # Keep a full-quality copy of every frame for the video on the site. The generator shrinks the frames
+        # to 780x480 and 256 colours for the GIF (right for the forum) and then deletes them.
+        number = "".join(c for c in Path(path).stem if c.isdigit())
+        im.crop(CROP).save(FRAMES / f"{int(number):03d}.png")
+    except Exception as e:
+        print(f"!! could not keep or move {path}: {e}")
     return out
 
 
@@ -97,6 +105,8 @@ for number, item in enumerate(cfg["gifs"]):
 
     gen.get_menu_choice_instant, gen.get_menu_choice_enter = instant, enter
     os.chdir(WORK)
+    shutil.rmtree(FRAMES, ignore_errors=True)
+    FRAMES.mkdir()
     before = set(WORK.glob("*.gif"))
     try:
         gen.main()
@@ -109,14 +119,23 @@ for number, item in enumerate(cfg["gifs"]):
         shutil.move(str(g), out)
         im = Image.open(out)
         frames = getattr(im, "n_frames", 1)
-        im.seek(min(frames - 1, int(item.get("now", 24))))     # the frame that shows the present moment
-        still = im.convert("RGB")
+        now = min(frames - 1, int(item.get("now", 24)))        # the frame that shows the present moment
+        fps = round(1000 / max(20, im.info.get("duration", 100)), 2)
+        kept = sorted(FRAMES.glob("*.png"))
+        sharp = len(kept) == frames                            # every frame was kept in full quality
+        if sharp:
+            still = Image.open(kept[now]).convert("RGB")
+        else:
+            im.seek(now)
+            still = im.convert("RGB")
         still.save(SITE / f"{safe}.jpg", "JPEG", quality=88)
-        # A video copy for the site: same frames, but it can be paused, stepped and scrubbed. The GIF stays for the forum.
+        # A video for the site: it can be paused, stepped and scrubbed. Made from the full-quality frames
+        # (1040x640, all colours); from the GIF only if those are missing. The GIF stays for the forum.
         video = ""
+        source = ["-framerate", str(fps), "-i", str(FRAMES / "%03d.png")] if sharp else ["-i", str(out)]
         try:
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out), "-movflags", "+faststart", "-pix_fmt", "yuv420p",
-                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "17",
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *source, "-movflags", "+faststart", "-pix_fmt", "yuv420p",
+                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "18",
                             str(SITE / f"{safe}.mp4")], check=True)
             video = f"{safe}.mp4"
         except Exception as e:
@@ -124,8 +143,9 @@ for number, item in enumerate(cfg["gifs"]):
         index.append({"order": number, "group": item.get("group", ""), "name": item["name"], "period": g.stem.split(" - ")[0],
                       "file": out.name, "video": video, "still": f"{safe}.jpg", "title": f"{item['name']}: {g.stem.split(' - ')[0]}",
                       "mb": round(out.stat().st_size / 1e6, 1), "frames": frames, "width": im.width, "height": im.height,
+                      "fps": fps if sharp and video else None, "video_mb": round((SITE / video).stat().st_size / 1e6, 1) if video else None,
                       "updated": dt.datetime.utcnow().isoformat(timespec="minutes")})
-        print(f"OK {out.name}: {index[-1]['mb']} MB, {frames} frames")
+        print(f"OK {out.name}: {index[-1]['mb']} MB, {frames} frames; video {'from full-quality frames' if sharp else 'from the GIF'}, {index[-1]['video_mb']} MB")
 
 (SITE / f"part-{PART}.json").write_text(json.dumps(index, indent=1))
 print(f"{len(index)} animations made in part {PART + 1} of {PARTS}")
