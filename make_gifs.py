@@ -1,7 +1,7 @@
 """Runs Freegrass's Nullschool GIF generator without anyone at the keyboard.
 
 The generator itself (nullschool_gif_generator.py) is Freegrass's script, unchanged.
-This wrapper answers its menus with the choices in gifs.json, collects the GIFs,
+This wrapper answers its menus with the choices in gifs.json (and zooms out where asked), collects the GIFs,
 makes a still image of each and writes index.json. Everything ends up in site/,
 which the workflow publishes; nothing is kept in git history.
 """
@@ -26,6 +26,19 @@ spec = importlib.util.spec_from_file_location("generator", HERE / "nullschool_gi
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 
+# Zoom: the generator always asks Nullschool for the same close view of the Arctic Ocean (scale 1003).
+# For the levels high in the atmosphere gifs.json can give a 'zoom'; the address is changed on its way to the browser.
+from playwright.sync_api import Page
+ZOOM = {"scale": 1003}
+_goto = Page.goto
+
+
+def goto(self, url, **kw):
+    return _goto(self, url.replace(",1003", f",{ZOOM['scale']}"), **kw)
+
+
+Page.goto = goto
+
 cfg = json.loads((HERE / "gifs.json").read_text())
 # Several copies of this script run side by side on GitHub: each takes every PARTS-th animation.
 PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
@@ -34,6 +47,7 @@ for number, item in enumerate(cfg["gifs"]):
     if number % PARTS != PART:
         continue
     answers = iter(str(k) for k in item["keys"])
+    ZOOM["scale"] = int(item.get("zoom", 1003))
 
     def instant(prompt, valid, answers=answers):
         choice = next(answers)

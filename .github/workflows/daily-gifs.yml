@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths: ["gifs.json", "make_gifs.py", "merge_parts.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
 permissions:
-  contents: read
+  contents: write   # only for the small 'stills' branch below
   pages: write
   id-token: write
 concurrency: { group: pages, cancel-in-progress: true }
@@ -50,3 +50,11 @@ jobs:
         with: { path: site }
       - id: deploy
         uses: actions/deploy-pages@v4
+      - name: Keep the still pictures on the 'stills' branch (one commit, replaced every run), for checking
+        if: always()
+        run: |
+          mkdir -p /tmp/stills && cp site/*.jpg site/index.json /tmp/stills/ 2>/dev/null || exit 0
+          cd /tmp/stills && git init -q -b stills
+          git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
+          git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Stills of the latest animations"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" stills
