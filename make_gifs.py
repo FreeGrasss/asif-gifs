@@ -39,6 +39,37 @@ def goto(self, url, **kw):
 
 Page.goto = goto
 
+# When the whole globe fits in the picture (zoom 300 or less) it is moved up and a little to the left.
+# Nullschool draws the globe in the middle of the browser window, but the generator keeps only the top
+# 640 rows from column 80 to 1120 and writes the labels along the bottom: left alone, the globe hangs
+# low and to the right and touches the labels. Only the round globe is moved; the labels stay put.
+from PIL import ImageDraw
+_shot = Page.screenshot
+MOVE = (-40, -64)
+
+
+def screenshot(self, **kw):
+    out = _shot(self, **kw)
+    path, scale = kw.get("path"), ZOOM["scale"]
+    if path and scale <= 300:
+        try:
+            im = Image.open(path).convert("RGB")
+            r = scale + 4
+            cx, cy = im.width // 2, im.height // 2
+            box = (cx - r, cy - r, cx + r, cy + r)
+            mask = Image.new("L", (2 * r, 2 * r), 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, 2 * r - 1, 2 * r - 1), fill=255)
+            globe = im.crop(box)
+            im.paste((0, 0, 0), box, mask)
+            im.paste(globe, (box[0] + MOVE[0], box[1] + MOVE[1]), mask)
+            im.save(path)
+        except Exception as e:
+            print(f"!! could not move the globe in {path}: {e}")
+    return out
+
+
+Page.screenshot = screenshot
+
 cfg = json.loads((HERE / "gifs.json").read_text())
 # Several copies of this script run side by side on GitHub: each takes every PARTS-th animation.
 PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
