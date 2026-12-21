@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageFilter, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 HERE = Path(__file__).resolve().parent
 SITE, WORK = HERE / "site", HERE / "work"
@@ -105,18 +105,26 @@ cfg = json.loads((HERE / os.environ.get("GIFS_CONFIG", "gifs.json")).read_text()
 PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
 
 
+def colour(path):
+    """How much colour the middle of a picture has: 0 for a grey picture, 25 to 100 for a map with its colour layer."""
+    r, g, b = Image.open(path).convert("RGB").crop((260, 128, 780, 512)).split()
+    most = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    least = ImageChops.darker(ImageChops.darker(r, g), b)
+    return ImageStat.Stat(ImageChops.subtract(most, least)).mean[0]
+
+
 def black_tail(frames):
-    """How many pictures at the end are black. Nullschool sometimes has no data yet for the last hours of a forecast
-    (seen with precipitation); the map is then drawn empty. Black means: the middle of the picture is far darker
-    than in a normal picture of the same animation. Never more than half of the animation."""
-    def brightness(path):
-        return ImageStat.Stat(Image.open(path).convert("L").crop((300, 150, 740, 490))).mean[0]
-    values = [brightness(p) for p in frames]
+    """How many pictures at the end are empty. The animations run to the last hour Nullschool is expected to have,
+    and when the newest forecast has not arrived yet it has nothing for the last hours: the map is then drawn
+    without its colour layer, grey, with 'not available for this date' (every run on 21 Dec 2026: one picture with
+    two-hour steps, two or three with one-hour steps). Measured that day: empty pictures have a colour value of
+    0.0 to 1.5, real ones 26 to 98. Never more than half of the animation."""
+    values = [colour(p) for p in frames]
     usual = sorted(values)[len(values) // 2]
-    print(f"brightness of the middle of the picture: usual {usual:.1f}, darkest {min(values):.1f}, last three {' '.join(f'{v:.1f}' for v in values[-3:])}")
+    print(f"colour in the middle of the picture: usual {usual:.1f}, least {min(values):.1f}, last four {' '.join(f'{v:.1f}' for v in values[-4:])}")
     cut = 0
     for v in reversed(values):
-        if v < 12 and v < 0.35 * usual:
+        if v < 4 and v < 0.2 * usual:
             cut += 1
         else:
             break
@@ -236,7 +244,7 @@ for number, item in enumerate(cfg["gifs"]):
         if sharp:
             cut = black_tail(kept)
             if cut:
-                print(f"!! {item['name']}: the last {cut} pictures are black (Nullschool has no data there yet), leaving them off")
+                print(f"!! {item['name']}: the last {cut} pictures are empty (Nullschool has no data there yet), leaving them off")
                 trim_gif(out, frames - cut)
                 for p in kept[frames - cut:]:
                     p.unlink()
