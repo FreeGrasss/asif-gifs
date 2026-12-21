@@ -6,7 +6,7 @@ Daily Arctic weather animations by Freegrass, made with his Nullschool GIF gener
 
 - `gifs.json`: which animations to make. Edit this to add or change one.
 - `make_gifs.py`: runs the generator without a keyboard, makes stills and `index.json`.
-- `.github/workflows/daily-gifs.yml`: runs every day at 05:41 UTC and publishes the result.
+- `.github/workflows/daily-gifs.yml`: runs three times a day (05:07, 13:07, 21:07 UTC) and publishes the result.
 
 The website is replaced on every run, so no old GIFs are stored. The archive is on YouTube.
 Wind and weather visualisation: earth.nullschool.net by Cameron Beccario.

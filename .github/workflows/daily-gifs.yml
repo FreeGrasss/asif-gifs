@@ -4,7 +4,7 @@ name: Daily animations
 # never pile up anywhere. The archive lives on YouTube.
 on:
   schedule:
-    - cron: "41 5 * * *"
+    - cron: "7 5,13,21 * * *"   # 06:07, 14:07 and 22:07 Brussels time (winter), after the model data is renewed
   workflow_dispatch:
   push:
     branches: [main]
