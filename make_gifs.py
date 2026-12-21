@@ -27,14 +27,18 @@ gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 
 # Zoom: the generator always asks Nullschool for the same close view of the Arctic Ocean (scale 1003).
-# For the levels high in the atmosphere gifs.json can give a 'zoom'; the address is changed on its way to the browser.
+# gifs.json can give a 'zoom' (for the levels high in the atmosphere) and a 'centre' (for Antarctica);
+# the address is changed on its way to the browser.
 from playwright.sync_api import Page
 ZOOM = {"scale": 1003}
 _goto = Page.goto
 
 
 def goto(self, url, **kw):
-    return _goto(self, url.replace(",1003", f",{ZOOM['scale']}"), **kw)
+    url = url.replace(",1003", f",{ZOOM['scale']}")
+    if ZOOM.get("centre"):          # another part of the world, for example Antarctica
+        url = url.replace("orthographic=-45.05,89.62,", "orthographic={:.2f},{:.2f},".format(*ZOOM["centre"]))
+    return _goto(self, url, **kw)
 
 
 Page.goto = goto
@@ -79,6 +83,7 @@ for number, item in enumerate(cfg["gifs"]):
         continue
     answers = iter(str(k) for k in item["keys"])
     ZOOM["scale"] = int(item.get("zoom", 1003))
+    ZOOM["centre"] = item.get("centre")
 
     def instant(prompt, valid, answers=answers):
         choice = next(answers)
@@ -99,7 +104,7 @@ for number, item in enumerate(cfg["gifs"]):
         print(f"!! {item['name']} failed: {e}")
         continue
     for g in sorted(set(WORK.glob("*.gif")) - before):
-        safe = item["name"].replace(",", "").replace(".", "").replace(" ", "_")
+        safe = item["name"].replace(",", "").replace(".", "").replace(":", "").replace(" ", "_")
         out = SITE / f"{safe}.gif"
         shutil.move(str(g), out)
         im = Image.open(out)
