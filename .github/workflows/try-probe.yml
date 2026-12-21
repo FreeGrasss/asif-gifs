@@ -1,0 +1,28 @@
+name: Try a probe
+# Development lane for small checks that fetch nothing from Nullschool: runs test/probe.py and keeps the
+# pictures it leaves in /tmp/keep on the 'probe-out' branch.
+on:
+  push:
+    branches: [main]
+    paths: ["test/probe.py"]
+permissions:
+  contents: write
+concurrency: { group: try-probe, cancel-in-progress: true }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy pillow && (which ffmpeg || sudo apt-get install -y -qq ffmpeg >/dev/null)
+      - run: python test/probe.py
+      - name: Keep the pictures on the 'probe-out' branch
+        if: always()
+        run: |
+          cd /tmp/keep 2>/dev/null || exit 0
+          git init -q -b probe-out
+          git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
+          git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Probe pictures" || exit 0
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe-out
