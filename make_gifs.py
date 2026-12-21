@@ -38,7 +38,24 @@ def goto(self, url, **kw):
     url = url.replace(",1003", f",{ZOOM['scale']}")
     if ZOOM.get("centre"):          # another part of the world, for example Antarctica
         url = url.replace("orthographic=-45.05,89.62,", "orthographic={:.2f},{:.2f},".format(*ZOOM["centre"]))
+    WAITS["n"] = 0
     return _goto(self, url, **kw)
+
+
+# The generator waits twice for every picture: for the page to load, then for the wind lines to draw.
+# gifs.json can lengthen the second wait ('anim_wait') for animations where the lines matter.
+WAITS = {"n": 0}
+_wait = Page.wait_for_timeout
+
+
+def wait_for_timeout(self, timeout, **kw):
+    WAITS["n"] += 1
+    if WAITS["n"] == 2 and ZOOM.get("anim_wait"):
+        timeout = max(timeout, ZOOM["anim_wait"])
+    return _wait(self, timeout, **kw)
+
+
+Page.wait_for_timeout = wait_for_timeout
 
 
 Page.goto = goto
@@ -92,6 +109,7 @@ for number, item in enumerate(cfg["gifs"]):
     answers = iter(str(k) for k in item["keys"])
     ZOOM["scale"] = int(item.get("zoom", 1003))
     ZOOM["centre"] = item.get("centre")
+    ZOOM["anim_wait"] = item.get("anim_wait")
 
     def instant(prompt, valid, answers=answers):
         choice = next(answers)
