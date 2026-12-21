@@ -1,35 +1,21 @@
 {
- "_help": "Experiments for the 'Try animations' workflow: same fields as gifs.json. Pushing a change to this file makes these animations and puts their still pictures on the 'stills-test' branch. Nothing here reaches the website.",
+ "_help": "Test lane: see try-gifs.yml",
  "gifs": [
   {
-   "group": "Test",
+   "group": "At the surface",
+   "name": "Wind",
    "keys": [
     "2",
-    "2"
+    "6",
+    "1",
+    "1",
+    "1",
+    "1",
+    "1"
    ],
-   "now": 24,
-   "name": "A first after warm-up zoom 900",
-   "zoom": 900
-  },
-  {
-   "group": "Test",
-   "keys": [
-    "2",
-    "2"
-   ],
-   "now": 24,
-   "name": "B second zoom 900",
-   "zoom": 900
-  },
-  {
-   "group": "Test",
-   "keys": [
-    "2",
-    "2"
-   ],
-   "now": 24,
-   "name": "C third zoom 1003",
-   "zoom": 1003
+   "now": 48,
+   "gif_every": 2,
+   "video_fps": 15
   }
  ]
 }

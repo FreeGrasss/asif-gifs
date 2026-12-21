@@ -138,6 +138,22 @@ def trim_gif(path, keep):
     pictures[0].save(path, save_all=True, append_images=pictures[1:], duration=times, loop=0)
 
 
+def thin_gif(path, every):
+    """Write the GIF again with only every 'every'-th picture, for the forum: half the pictures, half the size.
+    The video on the site keeps them all. The last picture keeps its pause."""
+    src = Image.open(path)
+    pictures, times, pause = [], [], 100
+    for k in range(src.n_frames):
+        src.seek(k)
+        pause = src.info.get("duration", 100)
+        if k % every == 0:
+            pictures.append(src.copy())
+            times.append(100)
+    times[-1] = max(times[-1], pause)
+    pictures[0].save(path, save_all=True, append_images=pictures[1:], duration=times, loop=0)
+    return len(pictures)
+
+
 def warm_up():
     """Open Nullschool once and let it settle before the first animation. Without this, the first animation made
     on a fresh GitHub machine comes out washed-out and without wind lines (seen 21 Dec 2026); later ones are fine."""
@@ -214,7 +230,7 @@ for number, item in enumerate(cfg["gifs"]):
         im = Image.open(out)
         frames = getattr(im, "n_frames", 1)
         now = min(frames - 1, int(item.get("now", 24)))        # the frame that shows the present moment
-        fps = round(1000 / max(20, im.info.get("duration", 100)), 2)
+        fps = float(item.get("video_fps") or round(1000 / max(20, im.info.get("duration", 100)), 2))
         kept = sorted(FRAMES.glob("*.png"))
         sharp = len(kept) == frames                            # every frame was kept in full quality
         if sharp:
@@ -244,9 +260,15 @@ for number, item in enumerate(cfg["gifs"]):
             video = f"{safe}.mp4"
         except Exception as e:
             print(f"!! no video for {out.name}: {e}")
+        # One-hour steps make the video smoother; the forum GIF keeps two-hour steps so it stays small enough to post.
+        gif_frames = frames
+        every = int(item.get("gif_every", 1))
+        if every > 1 and frames > every:
+            gif_frames = thin_gif(out, every)
+            im = Image.open(out)
         index.append({"order": number, "group": item.get("group", ""), "name": item["name"], "period": g.stem.split(" - ")[0],
                       "file": out.name, "video": video, "still": f"{safe}.jpg", "title": f"{item['name']}: {g.stem.split(' - ')[0]}",
-                      "mb": round(out.stat().st_size / 1e6, 1), "frames": frames, "width": im.width, "height": im.height,
+                      "mb": round(out.stat().st_size / 1e6, 1), "frames": frames, "gif_frames": gif_frames, "width": im.width, "height": im.height,
                       "fps": fps if sharp and video else None, "video_mb": round((SITE / video).stat().st_size / 1e6, 1) if video else None,
                       "updated": dt.datetime.utcnow().isoformat(timespec="minutes")})
         print(f"OK {out.name}: {index[-1]['mb']} MB, {frames} frames; video {'from full-quality frames' if sharp else 'from the GIF'}, {index[-1]['video_mb']} MB")
