@@ -263,7 +263,7 @@ for number, item in enumerate(cfg["gifs"]):
         source = ["-framerate", str(fps), "-i", str(FRAMES / "%03d.png")] if sharp else ["-i", str(out)]
         try:
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *source, "-movflags", "+faststart", "-pix_fmt", "yuv420p",
-                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "18",
+                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "21",
                             str(SITE / f"{safe}.mp4")], check=True)
             video = f"{safe}.mp4"
         except Exception as e:
