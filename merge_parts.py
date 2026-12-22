@@ -11,6 +11,18 @@ for part in sorted(site.glob("part-*.json")):
 if not items:
     raise SystemExit("No animations were made: keeping the site as it is.")
 items.sort(key=lambda i: i["order"])
+# small previews for the front page of ASIF Charts (about 15 KB instead of 200 KB)
+try:
+    import subprocess, sys
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=True)
+    from PIL import Image
+    (site / "thumbs").mkdir(exist_ok=True)
+    for i in items:
+        if i.get("still") and (site / i["still"]).exists():
+            im = Image.open(site / i["still"]).convert("RGB"); im.thumbnail((320, 320)); im.save(site / "thumbs" / i["still"], quality=80)
+            i["thumb"] = "thumbs/" + i["still"]
+except Exception as e:
+    print(f"no previews this time: {e!r}")
 (site / "index.json").write_text(json.dumps({"updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
                                              "items": items}, indent=1))
 (site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF animations</title>"
