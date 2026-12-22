@@ -89,15 +89,6 @@
    "now": 24
   },
   {
-   "group": "At the surface",
-   "name": "Cloud water, TCW",
-   "keys": [
-    "2",
-    "5"
-   ],
-   "now": 24
-  },
-  {
    "group": "Higher up",
    "name": "Temperature at 850 hPa, about 1.5 km",
    "keys": [
