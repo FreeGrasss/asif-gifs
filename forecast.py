@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import matplotlib
@@ -67,6 +68,8 @@ PLACES = [("North Pole", 90, 0), ("Longyearbyen, Svalbard", 78.25, 15.47), ("Ale
           ("Station Nord, Greenland", 81.6, -16.65), ("Utqiagvik (Barrow), Alaska", 71.29, -156.77), ("Tiksi, Laptev Sea", 71.7, 128.9),
           ("Wrangel Island", 70.98, -178.65), ("Summit, Greenland ice sheet", 72.58, -38.45), ("Ostrov Vize, Kara Sea", 79.48, 76.98),
           ("Amundsen-Scott, South Pole", -90, 0), ("McMurdo, Ross Sea", -77.85, 166.67), ("Rothera, Antarctic Peninsula", -67.57, -68.12)]
+STATIONS_URL = "https://freegrasss.github.io/asif-charts-demo/charts/stations/stations.json"
+STATIONS = []                                               # filled at the start of a run, see stations()
 
 
 def log(*a):
@@ -668,9 +671,28 @@ def places_chart(series, runs, stills):
     stills.append({"view": "places", "view_name": "Twelve places", "title": "Temperature for the next ten days at twelve places", "file": "forecast/places.png"})
 
 
+def stations():
+    """The weather stations of the site, so each of them can show its forecast. The list is the site's own."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(STATIONS_URL, headers={"User-Agent": "ASIF-Charts/1.0"}), timeout=60) as f:
+            return [(s["icao"], s["lat"], s["lon"]) for s in json.load(f)["stations"]]
+    except Exception as e:
+        log(f"station list not read ({e!r})")
+        return []
+
+
+def points(series, runs):
+    """The same temperatures as numbers, for the charts drawn in the page: hours after the start of the run, and degrees."""
+    out = {}
+    for model, per_place in series.items():
+        for name, (times, temps) in per_place.items():
+            out.setdefault(name, {})[model] = {"hours": [round((x - runs[model]).total_seconds() / 3600) for x in times], "temps": [round(v, 1) for v in temps]}
+    return out
+
+
 def at_places(data, run):
     out = {}
-    for name, lat, lon in PLACES:
+    for name, lat, lon in PLACES + STATIONS:
         side = "n" if lat > 0 else "s"
         times, temps = [], []
         for s in sorted(data[("2t", 2)]):
@@ -705,6 +727,7 @@ def fixed_fields(data, views, land_key=("lsm", 0), ice_key=None):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(exist_ok=True)
+    STATIONS[:] = stations()
     items, stills, runs, series = [], [], {}, {}
     text = words.Words()
     north = ["arctic", "atlantic", "siberia", "pacific", "canada"]
@@ -787,7 +810,7 @@ def main():
             if "arctic" in fixed:
                 animate("temp", "arctic", "GFS", run, data, fixed["arctic"], items)
                 animate("upper", "arctic", "GFS", run, data, fixed["arctic"], items)
-            series["GFS"] = {k: v for k, v in at_places(data, run).items() if dict((p[0], p[1]) for p in PLACES)[k] > 0}
+            series["GFS"] = {k: v for k, v in at_places(data, run).items() if dict((p[0], p[1]) for p in PLACES + STATIONS)[k] > 0}
         except Exception as e:
             log(f"GFS left out: {e!r}")
 
@@ -810,6 +833,8 @@ def main():
                     log(f"    {head}: {line}")
         except Exception as e:
             log(f"words for {vk}: {e!r}")
+    if series:
+        (OUT / "places.json").write_text(json.dumps({"runs": {m: f"{r:%Y-%m-%dT%H}:00Z" for m, r in runs.items()}, "places": points(series, runs)}, separators=(",", ":")))
     (SITE / "forecast.json").write_text(json.dumps({
         "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "runs": {m: f"{r:%Y-%m-%d %H} UTC" for m, r in runs.items()},

@@ -31,6 +31,10 @@ if not (site / "forecast.json").exists():
             names = [i[k] for i in old["items"] for k in ("video", "still")] + [f["file"] for f in old["stills"]]
             for name in names:
                 (site / name).write_bytes(urllib.request.urlopen(base + name, timeout=120).read())
+            try:                                             # the same temperatures as numbers, for the charts in the pages
+                (site / "forecast" / "places.json").write_bytes(urllib.request.urlopen(base + "forecast/places.json", timeout=60).read())
+            except Exception:
+                pass
             (site / "forecast.json").write_text(json.dumps(old, indent=1))
             print(f"forecast maps of {old['updated']} carried over ({len(names)} files)")
         else:

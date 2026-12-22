@@ -73,7 +73,7 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/stills && cp site/*.jpg site/index.json /tmp/stills/ 2>/dev/null || exit 0
-          mkdir -p /tmp/stills/forecast && cp site/forecast/*.jpg site/forecast/*.png /tmp/stills/forecast/ 2>/dev/null; cp site/forecast.json /tmp/stills/ 2>/dev/null || true
+          mkdir -p /tmp/stills/forecast && cp site/forecast/*.jpg site/forecast/*.png site/forecast/places.json /tmp/stills/forecast/ 2>/dev/null; cp site/forecast.json /tmp/stills/ 2>/dev/null || true
           cd /tmp/stills && git init -q -b stills
           git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
           git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Stills of the latest animations"
