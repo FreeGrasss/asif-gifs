@@ -71,4 +71,20 @@ if not (site / "hycom" / "hycom.json").exists():
     except Exception as e:
         print(f"no HYCOM maps this time: {e!r}")
 size = sum(f.stat().st_size for f in site.rglob("*") if f.is_file()) / 1e6
+# A safety catch: GitHub refuses a site above 1000 MB. Above 940 the oldest weeks of the HYCOM year are left out here (they stay in the cache).
+hy = site / "hycom" / "hycom.json"
+if size > 940 and hy.exists():
+    d = json.loads(hy.read_text())
+    for k in ("conc", "thick"):
+        f = d["fields"].get(k, {})
+        for day in [x for x in sorted(f.get("year", [])) if x not in f["days"]]:
+            if size <= 940:
+                break
+            m = site / "hycom" / day / f"{k}.webp"
+            if m.exists():
+                size -= m.stat().st_size / 1e6
+                m.unlink()
+            f["year"].remove(day)
+    hy.write_text(json.dumps(d, indent=1))
+    print("HYCOM: the oldest weeks left out, the site was too large")
 print(f"the whole site: {size:.0f} MB (GitHub allows 1000)")
