@@ -246,8 +246,8 @@ def ecmwf_download():
     so only the fields that are needed are fetched (a few hundred small pieces, four at a time).
     Returns (run time, {'sfc': path, 'pl': path, 'fix': path})."""
     from concurrent.futures import ThreadPoolExecutor
-    want_sfc = {"msl", "2t", "10u", "10v", "tp", "sf", "tcwv"}
-    want_pl = {("t", "850"), ("gh", "500"), ("gh", "250"), ("u", "250"), ("v", "250"), ("u", "850"), ("v", "850")}
+    want_sfc = {"msl", "2t", "10u", "10v", "tp", "sf"}
+    want_pl = {("u", "250"), ("v", "250")}
     now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     last = None
     for base in ECMWF_BASES:
@@ -735,9 +735,9 @@ def main():
     glaciers = [k for k, v in VIEWS.items() if v.get("group") == "glaciers"]
     if MODE not in ("quick", "fake"):
         views = views + glaciers
-    plan = {"nhem": ["z500", "jet", "moist", "temp"], "arctic": ["temp", "wind", "precip", "z500", "jet", "moist", "upper"], "antarctic": ["temp", "wind", "precip", "z500", "jet", "moist"]}
-    plan.update({k: ["temp", "precip"] for k in glaciers})
-    region_plan = ["temp", "wind", "precip"]
+    # Since 23 December 2026 the weather over the Arctic, the hemisphere and Antarctica is drawn by flow/flow.py. Only the mountain glaciers still get their
+    # maps here; of the other regions only the numbers are used, for the forecast in words and the stations.
+    plan, region_plan = {k: ["temp", "precip"] for k in glaciers}, []
 
     # --- ECMWF
     try:
@@ -754,9 +754,7 @@ def main():
         runs["ECMWF"] = run
         fixed = fixed_fields(fix, views, ice_key=("sithick", 0))
         for kinds_name, wanted in (("temp", {("msl", 0), ("2t", 2)}), ("wind", {("msl", 0), ("10u", 10), ("10v", 10)}),
-                                   ("precip", {("msl", 0), ("tp", 0), ("sf", 0)}), ("upper", {("msl", 0), ("t", 850), ("gh", 500)}),
-                                   ("z500", {("msl", 0), ("gh", 500)}), ("jet", {("msl", 0), ("gh", 250), ("u", 250), ("v", 250)}),
-                                   ("moist", {("msl", 0), ("tcwv", 0), ("u", 850), ("v", 850)})):
+                                   ("precip", {("msl", 0), ("tp", 0), ("sf", 0)}), ("jet", {("u", 250), ("v", 250)})):
             try:
                 if MODE == "fake":
                     data = {**sfc, **pl}
@@ -791,7 +789,7 @@ def main():
     except Exception as e:
         log(f"ECMWF left out: {e!r}")
 
-    # --- GFS: the same two main maps of the Arctic, to lay beside the European ones
+    # --- GFS: to see until when the two models agree, and for the stations
     if MODE != "fake":
         try:
             run, files = gfs_download()
@@ -800,16 +798,10 @@ def main():
             for f in files:
                 for k, per_step in read_grib(f, {("prmsl", 0), ("2t", 2), ("t", 850), ("gh", 500), ("lsm", 0)}).items():
                     data.setdefault(k, {}).update(per_step)
-            fixed = fixed_fields(data, ["arctic", "nhem"])
             try:
                 text.compare(run, data)
             except Exception as e:
                 log(f"words, comparing the models: {e!r}")
-            if "nhem" in fixed:
-                animate("z500", "nhem", "GFS", run, data, fixed["nhem"], items)
-            if "arctic" in fixed:
-                animate("temp", "arctic", "GFS", run, data, fixed["arctic"], items)
-                animate("upper", "arctic", "GFS", run, data, fixed["arctic"], items)
             series["GFS"] = {k: v for k, v in at_places(data, run).items() if dict((p[0], p[1]) for p in PLACES + STATIONS)[k] > 0}
         except Exception as e:
             log(f"GFS left out: {e!r}")

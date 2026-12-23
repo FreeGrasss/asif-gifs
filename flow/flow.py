@@ -177,16 +177,17 @@ def text(c, x, y, s, size, colour=(1, 1, 1), halo=None, at=0, shadow=False):
 
 def centres(data, hours):
     """The highs and lows, followed through the week: {letter, first hour, x, y (a place for every hour), top: the hour of its lowest or highest pressure, value}.
+    Over mountains the pressure at sea level is worked out and noisy: there, and for all highs, the smoothed field counts.
     A centre that is away for less than nine hours keeps its letter; one that lives shorter than twelve gets none; another pressure is another storm."""
-    live, done = [], []
+    live, done, hill = [], [], mask()[2::4, 2::4]
     for h in range(-BACK, AHEAD + 1):
-        i = min((h + BACK) // 3, len(data) - 2); a = (h - hours[i]) / 3; raw = data[i][1]["p"] * (1 - a) + data[i + 1][1]["p"] * a; q = soft(raw, 3)[1::3, 1::3]; win = np.lib.stride_tricks.sliding_window_view(np.pad(q, 9, mode="edge"), (19, 19)); spots = []
+        i = min((h + BACK) // 3, len(data) - 2); a = (h - hours[i]) / 3; raw = data[i][1]["p"] * (1 - a) + data[i + 1][1]["p"] * a; calm = soft(raw, 3); q = calm[1::3, 1::3]; raw = np.where(hill, calm, raw); win = np.lib.stride_tricks.sliding_window_view(np.pad(q, 9, mode="edge"), (19, 19)); spots = []
         for hit, word in (((q == win.min((2, 3))) & (q < (1002 if POLE > 0 else 985)), "L"), ((q == win.max((2, 3))) & (q > 1024), "H")):
             for y, x in np.argwhere(hit):
                 gy_, gx_ = y * 3 + 1, x * 3 + 1; la, lo = LAT[gy_, gx_], LON[gy_, gx_]
                 if (61 < la < 82.5 and -58 < lo < -24) or la < -74: continue                    # on an ice sheet, three kilometres high, the pressure at sea level is only a sum
                 if 0 < y < q.shape[0] - 1 and 0 < x < q.shape[1] - 1:
-                    box = raw[max(0, gy_ - 5):gy_ + 6, max(0, gx_ - 5):gx_ + 6]; spots.append((word, gx[gy_, gx_], gy[gy_, gx_], float(box.min() if word == "L" else box.max())))
+                    box = (calm if word == "H" else raw)[max(0, gy_ - 5):gy_ + 6, max(0, gx_ - 5):gx_ + 6]; spots.append((word, gx[gy_, gx_], gy[gy_, gx_], float(box.min() if word == "L" else box.max())))
         for tr in sorted(live, key=lambda v: -len(v["at"])):
             gap = h - tr["at"][-1][0]; near = [(math.hypot(s[1] - tr["at"][-1][1], s[2] - tr["at"][-1][2]), n) for n, s in enumerate(spots) if s and s[0] == tr["w"] and abs(s[3] - tr["at"][-1][3]) < 3 + 1.2 * gap]
             if near and min(near)[0] * KM < 130 + 50 * gap: n = min(near)[1]; tr["at"].append((h, *spots[n][1:])); spots[n] = None
@@ -206,15 +207,18 @@ STAY, BACKTO, HOLD, AWAY = 8, 8, 20, 14                 # hours: the letter wait
 def letters(c, marks, h, y0, y1, s):
     """Freegrass's idea: the letter glides with its storm. At its lowest (or highest) it stops, the number pops out, and slowly fades while the storm goes on."""
     clear = lambda x, y: y0 + 30 * s < y < y1 - 105 * s and 40 * s < x < W - 40 * s and not (x < 370 * s and y < y0 + 90 * s)          # not over the words
-    for m in marks:
+    used = []; room = lambda x, y, own: min([1.] + [min(1, max(0, (max(abs(x - q[0]) / 1.25, abs(y - q[1]) * 1.25) - 30 * s) / (16 * s))) for q in used if q[2] is not own])          # where two would lie over each other, the one that lives shorter fades out
+    for m in sorted(marks, key=lambda q: -len(q["x"])):
         n = len(m["x"]) - 1; z = h - m["h0"]; end = m["h0"] + n >= AHEAD; fade = min(1, 1 if m["h0"] <= -BACK else (z + 3) / 3, 1 if end else (n + 6 - z) / 6); at = lambda k: (float(np.interp(k, range(n + 1), m["x"])), float(np.interp(k, range(n + 1), m["y"]))); col = (.95, .16, .12) if m["w"] == "L" else (.1, .33, .8)
         px, py = at(min(max(z, 0), n)); since = None if m["top"] is None else h - m["top"]
         if since is not None and since >= 0:
             qx, qy = at(m["top"] - m["h0"]); k = min(1, max(0, (since - STAY) / BACKTO)); k = k * k * (3 - 2 * k); px, py = qx + (px - qx) * k, qy + (py - qy) * k; a = 1 if since < HOLD else 1 - (since - HOLD) / AWAY
             if since < STAY + 1: fade = max(fade, 1)
-            if a > 0 and clear(qx, qy):
-                size = 1 + .75 * math.exp(-since / .9) * math.cos(since * 1.6) if since > .05 else .4; c.push_group(); text(c, qx, qy + 34 * s, m["value"], 27 * s * max(.2, size), col, halo=(1, 1, 1, .95), at=.5); c.pop_group_to_source(); c.paint_with_alpha(a)
-        if fade > 0 and clear(px, py): c.push_group(); text(c, px, py, m["w"], 36 * s, col, halo=(1, 1, 1, .95), at=.5); c.pop_group_to_source(); c.paint_with_alpha(min(1, fade))
+            a *= room(qx, qy + 34 * s, m)
+            if a > 0.02 and clear(qx, qy):
+                size = 1 + .75 * math.exp(-since / .9) * math.cos(since * 1.6) if since > .05 else .4; c.push_group(); text(c, qx, qy + 34 * s, m["value"], 27 * s * max(.2, size), col, halo=(1, 1, 1, .95), at=.5); c.pop_group_to_source(); c.paint_with_alpha(a); used.append((qx, qy + 34 * s, m))
+        fade *= room(px, py, m)
+        if fade > .02 and clear(px, py): c.push_group(); text(c, px, py, m["w"], 36 * s, col, halo=(1, 1, 1, .95), at=.5); c.pop_group_to_source(); c.paint_with_alpha(min(1, fade)); used.append((px, py, m))
 
 
 def signs(c, o, w, h, s, t, scale):

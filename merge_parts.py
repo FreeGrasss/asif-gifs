@@ -8,6 +8,19 @@ items = []
 for part in sorted(site.glob("part-*.json")):
     items += json.loads(part.read_text())
     part.unlink()
+# a view that failed this time keeps its last films, unless they are more than a day and a half old
+import urllib.parse, urllib.request
+BASE = "https://freegrasss.github.io/asif-gifs/"
+if items:
+    try:
+        have = {i["order"] for i in items}
+        for i in json.loads(urllib.request.urlopen(BASE + "index.json", timeout=60).read())["items"]:
+            made = dt.datetime.fromisoformat(i["updated"]).replace(tzinfo=dt.timezone.utc)
+            if i.get("video_height") == 900 and i["order"] not in have and dt.datetime.now(dt.timezone.utc) - made < dt.timedelta(hours=36):
+                for k in ("file", "video", "still"): (site / i[k]).write_bytes(urllib.request.urlopen(BASE + urllib.parse.quote(i[k]), timeout=180).read())
+                items.append(i); print("carried over:", i["name"])
+    except Exception as e:
+        print(f"nothing carried over: {e!r}")
 if not items:
     raise SystemExit("No animations were made: keeping the site as it is.")
 items.sort(key=lambda i: i["order"])
@@ -26,7 +39,7 @@ except Exception as e:
 (site / "index.json").write_text(json.dumps({"updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
                                              "items": items}, indent=1))
 (site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF animations</title>"
-                                 "<p>Daily animations by Freegrass for <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>ASIF Charts</a>.</p>"
+                                 "<p>Daily animations of <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>ASIF Charts</a>.</p>"
                                  + "".join(f"<p><a href='{i['file']}'>{i['title']}</a> ({i['mb']} MB)</p>" for i in items))
 print(f"{len(items)} animations, {sum(i['mb'] for i in items):.0f} MB of GIFs")
 
