@@ -198,7 +198,7 @@ def main():
     coming = {k: Source(f"FMRC_ESPC-D-V02_{k}/FMRC_ESPC-D-V02_{k}_best.ncd") for k in ("ice", "ssh", "t3z", "s3z")}
     old = json.loads((OUT / "hycom.json").read_text()) if (OUT / "hycom.json").exists() else {}
     now, ahead, run, date = old.get("now"), old.get("ahead", []), old.get("run"), lambda d: d.strftime("%Y-%m-%d")
-    plan, weeks, redo = {}, [], set(old.get("redo", []))      # redo: past days that still have the maps of a forecast
+    plan, weeks, redo = {}, [], set(old.get("redo", [])); whole = old.get("whole")      # whole: the run of the model of which every forecast day is made; redo: past days that still have the maps of a forecast
     try:
         try:
             end = past(str(year))["ice"].last()
@@ -212,14 +212,14 @@ def main():
         weeks = [date(newest - pd.Timedelta(days=n)) for n in range(DAYS, WEEKS * 7) if (newest - pd.Timedelta(days=n)).toordinal() % 7 == 0]
         redo |= {d for d in ahead if d <= now}
         make(now, plan[now], past(now), poles, again=now in redo); redo.discard(now)
-        try:                                                 # the forecast: made again in every run
+        try:                                                 # the forecast: made again when the model has a new run
             last = pd.Timestamp(T0 + pd.Timedelta(hours=coming["ice"].last())); got = []; run = date(last - pd.Timedelta(hours=192))      # a run looks 192 hours ahead
             for n in range(1, 11):
                 d = newest + pd.Timedelta(days=n)
                 if last < d + pd.Timedelta(hours=18):
                     break
-                make(date(d), [k for k, f in FIELDS.items() if f[5]], coming, poles, again=True); got.append(date(d)); ahead = got + [x for x in ahead if x > got[-1]]
-            ahead = got
+                make(date(d), [k for k, f in FIELDS.items() if f[5]], coming, poles, again=run != whole); got.append(date(d)); ahead = got + [x for x in ahead if x > got[-1]]
+            ahead = got; whole = run
         except Late:
             raise
         except Exception as e:
@@ -249,7 +249,7 @@ def main():
         if not f.stem.endswith("_s"):
             m = N // 8; Image.fromarray(np.asarray(Image.open(f))[m:N - m:10, m:N - m:10]).save(f.with_name(f.stem + "_s.webp"), lossless=True)
     have = lambda k: sorted(p.parent.name for p in OUT.glob(f"20*/{k}.webp"))
-    out = {"updated": pd.Timestamp.utcnow().strftime("%Y-%m-%d %H:%M UTC"), "now": now, "run": max(run or now, now), "ahead": ahead, "redo": sorted(redo), "n": N, "lim": LIM,
+    out = {"updated": pd.Timestamp.utcnow().strftime("%Y-%m-%d %H:%M UTC"), "now": now, "run": max(run or now, now), "ahead": ahead, "redo": sorted(redo), "whole": whole, "n": N, "lim": LIM,
            "fields": {k: {"name": f[0], "unit": f[1], "lo": f[2], "hi": f[3], "days": [d for d in have(k) if d >= first],
                           **({"year": [d for d in have(k) if d <= now and pd.Timestamp(d).toordinal() % 7 == 0]} if k in YEAR else {})} for k, f in FIELDS.items() if have(k)}}
     (OUT / "hycom.json").write_text(json.dumps(out, indent=1))

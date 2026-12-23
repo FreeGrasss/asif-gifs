@@ -13,7 +13,7 @@ permissions:
   contents: write   # only for the small 'stills' branch below
   pages: write
   id-token: write
-concurrency: { group: pages, cancel-in-progress: true }
+concurrency: { group: pages, cancel-in-progress: false }   # a new run waits: GitHub starts the planned ones hours late, and they used to push a run aside that was almost ready
 jobs:
   make:
     runs-on: ubuntu-latest
