@@ -18,7 +18,7 @@ subprocess.run(["gcc", "-O3", "-march=native", "-ffast-math", "-shared", "-fPIC"
 F, U, I, f = np.ctypeslib.ndpointer(np.float32, flags="C"), np.ctypeslib.ndpointer(np.uint8, flags="C"), ctypes.c_int, ctypes.c_float
 C.paint.argtypes = [U, I, I, F, I, I, U, I, f, f]; C.seed.argtypes = [F, I, I, I, f]; C.step.argtypes = [F, I, I, F, I, F, F, I, I, f, f, f, f, f]; C.glow.argtypes = [U, F, I]
 W, H, GW, GH = 1600, 900, 400, 225                       # the picture, and the grid of the numbers behind it
-KM, MID = 6.3, (120, -40)                                # km per pixel, and the middle of the picture in km from the Pole
+KM, MID = 6.9, (150, -330)                                # km per pixel, and the middle of the picture in km from the Pole
 FPS, PER = 24, 3                                         # pictures a second, pictures an hour: eight hours a second
 BACK, AHEAD = 48, 120
 R = 6371.0 * (1 + math.sin(math.radians(70)))
@@ -84,53 +84,73 @@ def text(c, x, y, s, size, colour=(1, 1, 1), bold=True, halo=None, middle=False)
     c.set_source_rgb(*colour); c.fill()
 
 
-def fixed(ice):
-    """Coasts, circles of latitude and the edge of the ice: drawn once."""
-    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H); c = cairo.Context(s); c.set_line_join(1)
+def shape(c):
+    """The land, as a path."""
     for r in json.loads((HERE / "land.json").read_text()):
         q = np.array(r, float).reshape(-1, 2); x, y = place(np.maximum(q[:, 1], 5), q[:, 0]); cut = np.abs(q[:, 0]) > 179.9
         if x.max() < -300 or x.min() > W + 300 or y.max() < -300 or y.min() > H + 300: continue
         for i in range(len(x)): (c.move_to if i == 0 or (cut[i] and cut[i - 1]) else c.line_to)(x[i], y[i])
+
+
+def soft(a, n):
+    k = np.ones(2 * n + 1) / (2 * n + 1)
+    for ax in (0, 1): a = np.apply_along_axis(lambda q: np.convolve(np.pad(q, n, "edge"), k, "valid"), ax, a)
+    return a.astype(np.float32)
+
+
+def fixed(ice):
+    """Coasts, circles of latitude and the edge of the ice: drawn once."""
+    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H); c = cairo.Context(s); c.set_line_join(1)
+    shape(c)
     c.set_source_rgba(0, 0, 0, .55); c.set_line_width(2.6); c.stroke_preserve(); c.set_source_rgba(1, 1, 1, .92); c.set_line_width(1.1); c.stroke()
     for la in (60, 70, 80):
         x, y = place(np.full(361, la), np.arange(361.)); c.move_to(x[0], y[0]); [c.line_to(a, b) for a, b in zip(x, y)]; c.set_dash([2, 9]); c.set_source_rgba(1, 1, 1, .4); c.set_line_width(1.3); c.stroke()
     c.set_dash([])
     if ice is not None:
-        k = np.ones(5) / 5; q = np.apply_along_axis(lambda a: np.convolve(np.pad(a, 2, "edge"), k, "valid"), 1, np.apply_along_axis(lambda a: np.convolve(np.pad(a, 2, "edge"), k, "valid"), 0, (ice > .03).astype(float)))
+        m = cairo.ImageSurface(cairo.FORMAT_A8, W, H); d = cairo.Context(m); d.set_fill_rule(1); shape(d); d.fill(); m.flush(); land = np.frombuffer(m.get_data(), np.uint8).reshape(H, -1)[:, :W] > 127
+        near = land.copy()
+        for _ in range(4): near |= np.roll(near, 1, 0) | np.roll(near, -1, 0) | np.roll(near, 1, 1) | np.roll(near, -1, 1)
+        ok = ~land[H // GH // 2::H // GH, W // GW // 2::W // GW]; q = np.where(ok, (ice > .03).astype(np.float32), 0); w = ok.astype(np.float32)          # over land the ice of the sea beside it goes on, so that no line runs along the coast
+        for _ in range(30):
+            a, b = soft(q * w, 1), soft(w, 1); new = (w == 0) & (b > 0); q[new] = a[new] / b[new]; w[new] = 1
+        q = soft(q, 2)
         for l in contourpy.contour_generator(gx, gy, q).lines(.5):
             if len(l) < 25: continue
-            c.move_to(*l[0]); [c.line_to(*p) for p in l[1:]]
+            up = True
+            for x, y in l:
+                if near[int(min(y, H - 1)), int(min(x, W - 1))]: up = True; continue
+                (c.move_to if up else c.line_to)(x, y); up = False
         c.set_source_rgba(0, 0, 0, .35); c.set_line_width(4.5); c.stroke_preserve(); c.set_source_rgba(1, .25, .78, 1); c.set_line_width(2.4); c.stroke()
     return s
 
 
 def film(key, data, zero, ice, run):
     o = FILMS[key]; hours = [q[0] for q in data]; ramp = RAMPS[o["colour"]]; vals = np.linspace(ramp[0][0], ramp[-1][0], 256); lut = np.ascontiguousarray(np.stack([np.interp(vals, [r[0] for r in ramp], [r[1][k] for r in ramp]) for k in range(3)], 1).round().astype(np.uint8)); base = fixed(ice)
-    n = (AHEAD + BACK) * PER + 1; warm = 40; trail = np.zeros((H, W), np.float32); P = np.zeros((9000, 4), np.float32); life = 16. * PER; C.seed(P, len(P), W, H, life); buf = np.zeros((H, W, 4), np.uint8); mp4 = OUT / f"{key}.mp4"; small = TMP / "g"; small.mkdir(exist_ok=True)
+    n = (AHEAD + BACK) * PER + 1; warm = 40; trail = np.zeros((H, W), np.float32); P = np.zeros((8000, 4), np.float32); life = 16. * PER; C.seed(P, len(P), W, H, life); buf = np.zeros((H, W, 4), np.uint8); mp4 = OUT / f"{key}.mp4"; small = TMP / "g"; small.mkdir(exist_ok=True)
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE)
     move = 3.6 / PER / KM; run_lines = None
     for k in range(-warm, n):
         h = -BACK + max(k, 0) / PER; i = min(int((h + BACK) // 3), len(data) - 2); a = (h - hours[i]) / 3; A, B = data[i][1], data[i + 1][1]; mix = lambda q: (A[q] * (1 - a) + B[q] * a).astype(np.float32); u, v = mix("u"), mix("v")
-        C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * move).astype(np.float32)), np.ascontiguousarray((v * SCALE * move).astype(np.float32)), GW, GH, .5 ** (1 / (2.6 * PER)), life, .75, 3 * move, 17 * move)
+        C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * move).astype(np.float32)), np.ascontiguousarray((v * SCALE * move).astype(np.float32)), GW, GH, .5 ** (1 / (2.6 * PER)), life, .95, 2 * move, 15 * move)
         if k < 0: continue
         field = mix("t") if o["colour"] == "temp" else np.hypot(u, v); C.paint(buf, W, H, np.ascontiguousarray(field), GW, GH, lut, 256, ramp[0][0], ramp[-1][0])
         s = cairo.ImageSurface.create_for_data(memoryview(buf.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(s); p = mix("p")
         C.glow(buf, trail, W * H)
-        if k % 3 == 0 or run_lines is None: g = contourpy.contour_generator(gx, gy, p); run_lines = [(lv, g.lines(lv)) for lv in range(940, 1061, 8)]
+        if k % 3 == 0 or run_lines is None: p = soft(p, 3); g = contourpy.contour_generator(gx, gy, p); run_lines = [(lv, g.lines(lv)) for lv in range(940, 1061, 8)]
         c.set_line_join(1)
         for lv, ls in run_lines:
             for l in ls:
                 if len(l) > 12: c.move_to(*l[0]); [c.line_to(*q) for q in l[1::2]]
         c.set_source_rgba(.02, .07, .13, .5); c.set_line_width(1.5); c.stroke()
         c.set_source_surface(base, 0, 0); c.paint()
-        pad = np.pad(p, 24, mode="edge"); win = np.lib.stride_tricks.sliding_window_view(pad, (49, 49))[::3, ::3]; q = p[::3, ::3]
+        q = p[1::3, 1::3]; win = np.lib.stride_tricks.sliding_window_view(np.pad(q, 9, mode="edge"), (19, 19))
         for hit, word, col in (((q == win.min((2, 3))) & (q < 1002), "L", (.95, .16, .12)), ((q == win.max((2, 3))) & (q > 1024), "H", (.1, .33, .8))):
             for y, x in np.argwhere(hit):
-                X0, Y0 = gx[y * 3, x * 3], gy[y * 3, x * 3]
+                X0, Y0 = gx[y * 3 + 1, x * 3 + 1], gy[y * 3 + 1, x * 3 + 1]
                 if 40 < X0 < W - 40 and 130 < Y0 < H - 120: text(c, X0, Y0, word, 34, col, halo=(1, 1, 1, .9), middle=True); text(c, X0, Y0 + 27, f"{q[y, x]:.0f}", 16, col, halo=(1, 1, 1, .9), middle=True)
         # the words: what, when, and where we are in the week
         t = zero + dt.timedelta(hours=h); c.set_source_rgba(.03, .09, .16, .78); c.rectangle(0, 0, W, 74); c.fill(); c.rectangle(0, H - 58, W, 58); c.fill()
-        text(c, 26, 48, o["name"], 32); when = f"{t:%A} {t.day} {t:%B}"; text(c, W / 2 - 200, 47, when, 28); text(c, W / 2 + 330, 47, f"{t.hour:02d}:00 UTC", 28); text(c, W - 190, 47, "forecast" if h > 0 else "past", 26, (1, .76, .3) if h > 0 else (.62, .86, 1))
+        text(c, 26, 48, o["name"], 30); when = f"{t:%A} {t.day} {t:%B}"; text(c, W / 2 - 200, 47, when, 28); text(c, W / 2 + 330, 47, f"{t.hour:02d}:00 UTC", 28); text(c, W - 190, 47, "forecast" if h > 0 else "now" if h == 0 else "past", 26, (1, .76, .3) if h > 0 else (.62, .86, 1))
         x0, x1 = 26, W / 2 - 60; f1 = x0 + (x1 - x0) * BACK / (BACK + AHEAD); y = H - 24; c.set_source_rgba(.62, .86, 1, .5); c.rectangle(x0, y, f1 - x0, 6); c.fill(); c.set_source_rgba(1, .76, .3, .5); c.rectangle(f1, y, x1 - f1, 6); c.fill(); c.set_source_rgb(1, 1, 1); c.arc(x0 + (x1 - x0) * k / (n - 1), y + 3, 8, 0, 7); c.fill()
         for q in range(-BACK, AHEAD + 1):
             m = zero + dt.timedelta(hours=q)
@@ -147,5 +167,8 @@ def film(key, data, zero, ice, run):
 
 
 if __name__ == "__main__":
-    got = load()
+    if "data" in sys.argv:                               # fields kept from an earlier run, to try the drawing
+        z = np.load("data.npz"); got = ([(int(h), {q: z[q][i].astype(np.float32) for q in "tuvp"}) for i, h in enumerate(z["h"])], dt.datetime.fromisoformat(str(z["zero"])), z["ice"], None)
+    else:
+        got = load(); np.savez_compressed("data.npz", h=[q[0] for q in got[0]], zero=got[1].isoformat(), ice=got[2], **{q: np.stack([x[1][q] for x in got[0]]).astype(np.float16) for q in "tuv"}, p=np.stack([x[1]["p"] for x in got[0]]).astype(np.float32))
     for key in [a for a in sys.argv[1:] if a in FILMS] or FILMS: film(key, *got)

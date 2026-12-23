@@ -1,1 +1,1 @@
-temp_wind wind
+temp_wind
