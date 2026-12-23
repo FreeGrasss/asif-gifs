@@ -1,19 +1,19 @@
 {
  "_help": "Test lane: see try-gifs.yml",
- "sharp": 2,
+ "sharp": 1.5,
  "crf": 23,
  "gifs": [
   {
    "group": "At the surface",
-   "name": "Stereo 1000",
+   "name": "Halfway",
    "keys": [
     "2",
     "2"
    ],
    "now": 24,
-   "zoom": 1000,
+   "zoom": 1450,
    "projection": "stereographic",
-   "anim_wait": 13000
+   "anim_wait": 8000
   }
  ]
 }
