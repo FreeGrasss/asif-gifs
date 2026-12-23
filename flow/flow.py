@@ -207,18 +207,20 @@ STAY, BACKTO, HOLD, AWAY = 8, 8, 20, 14                 # hours: the letter wait
 def letters(c, marks, h, y0, y1, s):
     """Freegrass's idea: the letter glides with its storm. At its lowest (or highest) it stops, the number pops out, and slowly fades while the storm goes on."""
     clear = lambda x, y: y0 + 30 * s < y < y1 - 105 * s and 40 * s < x < W - 40 * s and not (x < 370 * s and y < y0 + 90 * s)          # not over the words
-    used = []; room = lambda x, y, own: min([1.] + [min(1, max(0, (max(abs(x - q[0]) / 1.25, abs(y - q[1]) * 1.25) - 30 * s) / (16 * s))) for q in used if q[2] is not own])          # where two would lie over each other, the one that lives shorter fades out
+    used = []; room = lambda x, y, own, near=44: min([1.] + [min(1, max(0, (max(abs(x - q[0]) / 1.25, abs(y - q[1]) * 1.25) - near * s) / (16 * s))) for q in used if q[2] is not own])          # where two would lie over each other, the one that lives shorter fades out
+    numbers = []
     for m in sorted(marks, key=lambda q: -len(q["x"])):
         n = len(m["x"]) - 1; z = h - m["h0"]; end = m["h0"] + n >= AHEAD; fade = min(1, 1 if m["h0"] <= -BACK else (z + 3) / 3, 1 if end else (n + 6 - z) / 6); at = lambda k: (float(np.interp(k, range(n + 1), m["x"])), float(np.interp(k, range(n + 1), m["y"]))); col = (.95, .16, .12) if m["w"] == "L" else (.1, .33, .8)
         px, py = at(min(max(z, 0), n)); since = None if m["top"] is None else h - m["top"]
         if since is not None and since >= 0:
             qx, qy = at(m["top"] - m["h0"]); k = min(1, max(0, (since - STAY) / BACKTO)); k = k * k * (3 - 2 * k); px, py = qx + (px - qx) * k, qy + (py - qy) * k; a = 1 if since < HOLD else 1 - (since - HOLD) / AWAY
             if since < STAY + 1: fade = max(fade, 1)
-            a *= room(qx, qy + 34 * s, m)
-            if a > 0.02 and clear(qx, qy):
-                size = 1 + .75 * math.exp(-since / .9) * math.cos(since * 1.6) if since > .05 else .4; c.push_group(); text(c, qx, qy + 34 * s, m["value"], 27 * s * max(.2, size), col, halo=(1, 1, 1, .95), at=.5); c.pop_group_to_source(); c.paint_with_alpha(a); used.append((qx, qy + 34 * s, m))
+            if a > .02 and clear(qx, qy): numbers.append((m, qx, qy + 34 * s, a, k, since, col))
         fade *= room(px, py, m)
         if fade > .02 and clear(px, py): c.push_group(); text(c, px, py, m["w"], 36 * s, col, halo=(1, 1, 1, .95), at=.5); c.pop_group_to_source(); c.paint_with_alpha(min(1, fade)); used.append((px, py, m))
+    for m, x, y, a, k, since, col in numbers:            # after all letters: a letter that comes over a number wins, also its own once it moves again
+        a *= room(x, y, m) * (1 - k * (1 - room(x, y, None, 26)))
+        if a > .02: size = 1 + .75 * math.exp(-since / .9) * math.cos(since * 1.6) if since > .05 else .4; c.push_group(); text(c, x, y, m["value"], 27 * s * max(.2, size), col, halo=(1, 1, 1, .95), at=.5); c.pop_group_to_source(); c.paint_with_alpha(a); used.append((x, y, m))
 
 
 def signs(c, o, w, h, s, t, scale):
