@@ -188,6 +188,8 @@ def centres(data, hours):
         i = min((h + BACK) // 3, len(data) - 2); a = (h - hours[i]) / 3; q = soft(data[i][1]["p"] * (1 - a) + data[i + 1][1]["p"] * a, 3)[1::3, 1::3]; win = np.lib.stride_tricks.sliding_window_view(np.pad(q, 9, mode="edge"), (19, 19)); spots = []
         for hit, word in (((q == win.min((2, 3))) & (q < 1002), "L"), ((q == win.max((2, 3))) & (q > 1024), "H")):
             for y, x in np.argwhere(hit):
+                la, lo = LAT[y * 3 + 1, x * 3 + 1], LON[y * 3 + 1, x * 3 + 1]
+                if 61 < la < 82.5 and -58 < lo < -24: continue             # on the ice sheet of Greenland, three kilometres high, the pressure at sea level is only a sum
                 if 0 < y < q.shape[0] - 1 and 0 < x < q.shape[1] - 1: spots.append((word, gx[y * 3 + 1, x * 3 + 1], gy[y * 3 + 1, x * 3 + 1], q[y, x]))
         for tr in sorted(live, key=lambda v: -len(v["at"])):
             near = [(math.hypot(s[1] - tr["at"][-1][1], s[2] - tr["at"][-1][2]), n) for n, s in enumerate(spots) if s and s[0] == tr["w"]]

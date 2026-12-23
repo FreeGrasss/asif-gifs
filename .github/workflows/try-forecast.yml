@@ -29,7 +29,7 @@ jobs:
         with: { path: flow_cache, key: "flow-${{ github.run_id }}" }
       - if: always()
         run: |
-           cd site/flow && git init -q -b flow-test
+          cd site/flow && git init -q -b flow-test
           git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
           git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Flow test" || exit 0
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" flow-test
