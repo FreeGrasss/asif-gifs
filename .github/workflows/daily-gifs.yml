@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["gifs.json", "make_gifs.py", "merge_parts.py", "forecast.py", "hycom.py", "words.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
+    paths: ["gifs.json", "make_gifs.py", "merge_parts.py", "forecast.py", "words.py", "nullschool_gif_generator.py", ".github/workflows/daily-gifs.yml"]
 permissions:
   contents: write   # only for the small 'stills' branch below
   pages: write
@@ -54,34 +54,15 @@ jobs:
       - run: python forecast.py
       - uses: actions/upload-artifact@v4
         with: { name: forecast, path: site, retention-days: 1, if-no-files-found: ignore }
-  hycom:
-    # The maps of the HYCOM page (hycom.py). The days that were made before come from the cache; a slow server only means that
-    # some days come in the next run.
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -q numpy pandas xarray netCDF4 pillow
-      - uses: actions/cache/restore@v4
-        with: { path: site/hycom, key: "hycom-web-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "hycom-web-" }
-      - run: mkdir -p site && cd site && timeout 40m python ../hycom.py
-        env: { BUDGET: "28" }
-      - uses: actions/cache/save@v4
-        with: { path: site/hycom, key: "hycom-web-${{ github.run_id }}-${{ github.run_attempt }}" }
-      - uses: actions/upload-artifact@v4
-        with: { name: hycom, path: site, retention-days: 1, if-no-files-found: ignore, compression-level: 0 }
   publish:
-    needs: [make, forecast, hycom]
+    needs: [make, forecast]
     if: always()
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: site, merge-multiple: true, pattern: "{part-*,forecast,hycom}" }
+        with: { path: site, merge-multiple: true, pattern: "{part-*,forecast}" }
       - run: python merge_parts.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

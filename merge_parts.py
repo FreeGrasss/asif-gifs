@@ -54,37 +54,5 @@ if not (site / "forecast.json").exists():
     except Exception as e:
         print(f"no forecast maps this time: {e!r}")
 
-# The same for the HYCOM maps: without a new set the old one is carried over, for three days at most.
-if not (site / "hycom" / "hycom.json").exists():
-    import urllib.request
-    base = "https://freegrasss.github.io/asif-gifs/hycom/"
-    try:
-        old = json.loads(urllib.request.urlopen(base + "hycom.json", timeout=60).read())
-        made = dt.datetime.strptime(old["updated"], "%Y-%m-%d %H:%M UTC").replace(tzinfo=dt.timezone.utc)
-        if dt.datetime.now(dt.timezone.utc) - made < dt.timedelta(days=3):
-            names = {f"{d}/{k}.webp" for k, f in old["fields"].items() for d in f["days"] + f.get("year", [])} | {f"{old['now']}/{k}_s.webp" for k in old["fields"]}
-            for name in sorted(names):
-                (site / "hycom" / name).parent.mkdir(parents=True, exist_ok=True)
-                (site / "hycom" / name).write_bytes(urllib.request.urlopen(base + name, timeout=120).read())
-            (site / "hycom" / "hycom.json").write_text(json.dumps(old, indent=1))
-            print(f"HYCOM maps of {old['updated']} carried over ({len(names)} files)")
-    except Exception as e:
-        print(f"no HYCOM maps this time: {e!r}")
 size = sum(f.stat().st_size for f in site.rglob("*") if f.is_file()) / 1e6
-# A safety catch: GitHub refuses a site above 1000 MB. Above 940 the oldest weeks of the HYCOM year are left out here (they stay in the cache).
-hy = site / "hycom" / "hycom.json"
-if size > 940 and hy.exists():
-    d = json.loads(hy.read_text())
-    for k in ("conc", "thick"):
-        f = d["fields"].get(k, {})
-        for day in [x for x in sorted(f.get("year", [])) if x not in f["days"]]:
-            if size <= 940:
-                break
-            m = site / "hycom" / day / f"{k}.webp"
-            if m.exists():
-                size -= m.stat().st_size / 1e6
-                m.unlink()
-            f["year"].remove(day)
-    hy.write_text(json.dumps(d, indent=1))
-    print("HYCOM: the oldest weeks left out, the site was too large")
 print(f"the whole site: {size:.0f} MB (GitHub allows 1000)")
