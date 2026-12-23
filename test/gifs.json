@@ -1,13 +1,15 @@
 {
  "_help": "Test lane: see try-gifs.yml",
+ "sharp": 1.5,
+ "crf": 23,
  "gifs": [
   {
    "group": "At the surface",
-   "name": "Wind",
+   "name": "Temperature and wind",
    "keys": [
     "2",
     "6",
-    "1",
+    "2",
     "1",
     "1",
     "1",
@@ -15,7 +17,37 @@
    ],
    "now": 48,
    "gif_every": 2,
-   "video_fps": 15
+   "video_fps": 15,
+   "zoom": 760
+  },
+  {
+   "group": "The polar vortex",
+   "name": "Polar vortex, wind at 10 hPa, about 30 km",
+   "keys": [
+    "3",
+    "6",
+    "1",
+    "8",
+    "4",
+    "1",
+    "2"
+   ],
+   "now": 20,
+   "zoom": 280
+  },
+  {
+   "group": "Antarctica",
+   "centre": [
+    0,
+    -89.62
+   ],
+   "zoom": 520,
+   "now": 24,
+   "name": "Antarctica: temperature and wind",
+   "keys": [
+    "2",
+    "2"
+   ]
   }
  ]
 }

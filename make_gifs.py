@@ -35,7 +35,7 @@ _goto = Page.goto
 
 
 def goto(self, url, **kw):
-    url = url.replace(",1003", f",{ZOOM['scale']}")
+    url = url.replace(",1003", f",{round(ZOOM['scale'] * SHARP)}")
     if ZOOM.get("centre"):          # another part of the world, for example Antarctica
         url = url.replace("orthographic=-45.05,89.62,", "orthographic={:.2f},{:.2f},".format(*ZOOM["centre"]))
     WAITS["n"] = 0
@@ -60,6 +60,24 @@ Page.wait_for_timeout = wait_for_timeout
 
 Page.goto = goto
 
+# The browser window is SHARP times larger than the generator asks for ('sharp' in gifs.json), with the map and the labels
+# enlarged as much: the same view with more pixels, so the wind lines stay fine and clear when a visitor zooms in on the site.
+# The generator itself gets the picture back in the size it expects, for the GIF.
+from playwright.sync_api import Browser
+cfg = json.loads((HERE / os.environ.get("GIFS_CONFIG", "gifs.json")).read_text())
+SHARP = float(cfg.get("sharp", 1))
+_new_page = Browser.new_page
+
+
+def new_page(self, **kw):
+    size = kw.get("viewport")
+    if size:
+        kw["viewport"] = {"width": round(size["width"] * SHARP), "height": round(size["height"] * SHARP)}
+    return _new_page(self, **kw)
+
+
+Browser.new_page = new_page
+
 # When the whole globe fits in the picture (zoom 300 or less) it is moved up and a little to the left.
 # Nullschool draws the globe in the middle of the browser window, but the generator keeps only the top
 # 640 rows from column 80 to 1120 and writes the labels along the bottom: left alone, the globe hangs
@@ -72,6 +90,8 @@ FRAMES = WORK / "frames"
 
 
 def screenshot(self, **kw):
+    if SHARP != 1:
+        self.evaluate(f"() => document.querySelectorAll('body > div').forEach(d => {{ if (d.style.zIndex === '9999') d.style.zoom = {SHARP}; }})")
     out = _shot(self, **kw)
     path, scale = kw.get("path"), ZOOM["scale"]
     if not path:
@@ -79,19 +99,21 @@ def screenshot(self, **kw):
     try:
         im = Image.open(path).convert("RGB")
         if scale <= 300:
-            r = scale + 4
+            r = round(scale * SHARP) + 4
             cx, cy = im.width // 2, im.height // 2
             box = (cx - r, cy - r, cx + r, cy + r)
             mask = Image.new("L", (2 * r, 2 * r), 0)
             ImageDraw.Draw(mask).ellipse((0, 0, 2 * r - 1, 2 * r - 1), fill=255)
             globe = im.crop(box)
             im.paste((0, 0, 0), box, mask)
-            im.paste(globe, (box[0] + MOVE[0], box[1] + MOVE[1]), mask)
+            im.paste(globe, (box[0] + round(MOVE[0] * SHARP), box[1] + round(MOVE[1] * SHARP)), mask)
             im.save(path)
         # Keep a full-quality copy of every frame for the video on the site. The generator shrinks the frames
         # to 780x480 and 256 colours for the GIF (right for the forum) and then deletes them.
         number = "".join(c for c in Path(path).stem if c.isdigit())
-        im.crop(CROP).save(FRAMES / f"{int(number):03d}.png")
+        im.crop([round(c * SHARP) for c in CROP]).save(FRAMES / f"{int(number):03d}.png")
+        if SHARP != 1:
+            im.resize((round(im.width / SHARP), round(im.height / SHARP)), Image.LANCZOS).save(path)
     except Exception as e:
         print(f"!! could not keep or move {path}: {e}")
     return out
@@ -100,14 +122,13 @@ def screenshot(self, **kw):
 Page.screenshot = screenshot
 
 # GIFS_CONFIG points the test workflow (try-gifs.yml) at test/gifs.json; the daily run uses gifs.json
-cfg = json.loads((HERE / os.environ.get("GIFS_CONFIG", "gifs.json")).read_text())
 # Several copies of this script run side by side on GitHub: each takes every PARTS-th animation.
 PART, PARTS = int(os.environ.get("PART", "0")), int(os.environ.get("PARTS", "1"))
 
 
 def colour(path):
     """How much colour the middle of a picture has: 0 for a grey picture, 25 to 100 for a map with its colour layer."""
-    r, g, b = Image.open(path).convert("RGB").crop((260, 128, 780, 512)).split()
+    r, g, b = Image.open(path).convert("RGB").resize((1040, 640)).crop((260, 128, 780, 512)).split()
     most = ImageChops.lighter(ImageChops.lighter(r, g), b)
     least = ImageChops.darker(ImageChops.darker(r, g), b)
     return ImageStat.Stat(ImageChops.subtract(most, least)).mean[0]
@@ -258,12 +279,12 @@ for number, item in enumerate(cfg["gifs"]):
             still = im.convert("RGB")
         still.save(SITE / f"{safe}.jpg", "JPEG", quality=88)
         # A video for the site: it can be paused, stepped and scrubbed. Made from the full-quality frames
-        # (1040x640, all colours); from the GIF only if those are missing. The GIF stays for the forum.
+        # (1040x640 times SHARP, all colours); from the GIF only if those are missing. The GIF stays for the forum.
         video = ""
         source = ["-framerate", str(fps), "-i", str(FRAMES / "%03d.png")] if sharp else ["-i", str(out)]
         try:
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *source, "-movflags", "+faststart", "-pix_fmt", "yuv420p",
-                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", "21",
+                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "slow", "-crf", str(cfg.get("crf", 21)),
                             str(SITE / f"{safe}.mp4")], check=True)
             video = f"{safe}.mp4"
         except Exception as e:
@@ -276,7 +297,7 @@ for number, item in enumerate(cfg["gifs"]):
             im = Image.open(out)
         index.append({"order": number, "group": item.get("group", ""), "name": item["name"], "period": g.stem.split(" - ")[0],
                       "file": out.name, "video": video, "still": f"{safe}.jpg", "title": f"{item['name']}: {g.stem.split(' - ')[0]}",
-                      "mb": round(out.stat().st_size / 1e6, 1), "frames": frames, "gif_frames": gif_frames, "width": im.width, "height": im.height,
+                      "mb": round(out.stat().st_size / 1e6, 1), "frames": frames, "gif_frames": gif_frames, "width": im.width, "height": im.height, "video_width": still.width, "video_height": still.height,
                       "fps": fps if sharp and video else None, "video_mb": round((SITE / video).stat().st_size / 1e6, 1) if video else None,
                       "updated": dt.datetime.utcnow().isoformat(timespec="minutes")})
         print(f"OK {out.name}: {index[-1]['mb']} MB, {frames} frames; video {'from full-quality frames' if sharp else 'from the GIF'}, {index[-1]['video_mb']} MB")

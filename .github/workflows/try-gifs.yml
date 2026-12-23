@@ -27,7 +27,7 @@ jobs:
           done
       - name: Make the test animations
         env: { GIFS_CONFIG: "test/gifs.json" }
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python make_gifs.py
+        run: xvfb-run -a -s "-screen 0 2000x1200x24" python make_gifs.py
       - name: Keep the stills on the 'stills-test' branch
         if: always()
         run: |
