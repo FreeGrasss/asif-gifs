@@ -21,6 +21,10 @@ if items:
                 items.append(i); print("carried over:", i["name"])
     except Exception as e:
         print(f"nothing carried over: {e!r}")
+    try:                                                     # the picture behind the title of the site
+        if not (site / "header.jpg").exists(): (site / "header.jpg").write_bytes(urllib.request.urlopen(BASE + "header.jpg", timeout=60).read())
+    except Exception as e:
+        print(f"no header picture: {e!r}")
 if not items:
     raise SystemExit("No animations were made: keeping the site as it is.")
 items.sort(key=lambda i: i["order"])
