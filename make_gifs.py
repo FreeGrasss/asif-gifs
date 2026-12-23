@@ -38,6 +38,8 @@ def goto(self, url, **kw):
     url = url.replace(",1003", f",{round(ZOOM['scale'] * SHARP)}")
     if ZOOM.get("centre"):          # another part of the world, for example Antarctica
         url = url.replace("orthographic=-45.05,89.62,", "orthographic={:.2f},{:.2f},".format(*ZOOM["centre"]))
+    if ZOOM.get("projection"):      # another way to flatten the globe: 'stereographic' shows more land around the ocean, without a black edge
+        url = url.replace("orthographic=", ZOOM["projection"] + "=")
     WAITS["n"] = 0
     return _goto(self, url, **kw)
 
@@ -86,6 +88,7 @@ from PIL import ImageDraw
 _shot = Page.screenshot
 MOVE = (-40, -64)
 CROP = (80, 0, 1120, 640)          # the part of the browser window the generator keeps
+WIDE = (31, 0, 1169, 640)          # the part for the video on the site: the shape of a screen (16:9), so nothing stays black in full screen
 FRAMES = WORK / "frames"
 
 
@@ -111,7 +114,7 @@ def screenshot(self, **kw):
         # Keep a full-quality copy of every frame for the video on the site. The generator shrinks the frames
         # to 780x480 and 256 colours for the GIF (right for the forum) and then deletes them.
         number = "".join(c for c in Path(path).stem if c.isdigit())
-        im.crop([round(c * SHARP) for c in CROP]).save(FRAMES / f"{int(number):03d}.png")
+        im.crop([round(c * SHARP) for c in WIDE]).save(FRAMES / f"{int(number):03d}.png")
         if SHARP != 1:
             im.resize((round(im.width / SHARP), round(im.height / SHARP)), Image.LANCZOS).save(path)
     except Exception as e:
@@ -209,6 +212,7 @@ for number, item in enumerate(cfg["gifs"]):
     ZOOM["scale"] = int(item.get("zoom", 1003))
     ZOOM["centre"] = item.get("centre")
     ZOOM["anim_wait"] = item.get("anim_wait")
+    ZOOM["projection"] = item.get("projection")
     keys = [str(k) for k in item["keys"]]
     wind_lines = not (len(keys) >= 6 and keys[1] == "6" and keys[5] == "2")     # custom setting with the lines switched off
     os.chdir(WORK)
@@ -279,7 +283,7 @@ for number, item in enumerate(cfg["gifs"]):
             still = im.convert("RGB")
         still.save(SITE / f"{safe}.jpg", "JPEG", quality=88)
         # A video for the site: it can be paused, stepped and scrubbed. Made from the full-quality frames
-        # (1040x640 times SHARP, all colours); from the GIF only if those are missing. The GIF stays for the forum.
+        # (1138x640 times SHARP, all colours); from the GIF only if those are missing. The GIF stays for the forum.
         video = ""
         source = ["-framerate", str(fps), "-i", str(FRAMES / "%03d.png")] if sharp else ["-i", str(out)]
         try:
