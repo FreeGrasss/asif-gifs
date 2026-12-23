@@ -53,3 +53,22 @@ if not (site / "forecast.json").exists():
             print("no new forecast maps, and the old ones are too old to keep")
     except Exception as e:
         print(f"no forecast maps this time: {e!r}")
+
+# The same for the HYCOM maps: without a new set the old one is carried over, for three days at most.
+if not (site / "hycom" / "hycom.json").exists():
+    import urllib.request
+    base = "https://freegrasss.github.io/asif-gifs/hycom/"
+    try:
+        old = json.loads(urllib.request.urlopen(base + "hycom.json", timeout=60).read())
+        made = dt.datetime.strptime(old["updated"], "%Y-%m-%d %H:%M UTC").replace(tzinfo=dt.timezone.utc)
+        if dt.datetime.now(dt.timezone.utc) - made < dt.timedelta(days=3):
+            names = {f"{d}/{k}.webp" for k, f in old["fields"].items() for d in f["days"] + f.get("year", [])} | {f"{old['now']}/{k}_s.webp" for k in old["fields"]}
+            for name in sorted(names):
+                (site / "hycom" / name).parent.mkdir(parents=True, exist_ok=True)
+                (site / "hycom" / name).write_bytes(urllib.request.urlopen(base + name, timeout=120).read())
+            (site / "hycom" / "hycom.json").write_text(json.dumps(old, indent=1))
+            print(f"HYCOM maps of {old['updated']} carried over ({len(names)} files)")
+    except Exception as e:
+        print(f"no HYCOM maps this time: {e!r}")
+size = sum(f.stat().st_size for f in site.rglob("*") if f.is_file()) / 1e6
+print(f"the whole site: {size:.0f} MB (GitHub allows 1000)")
