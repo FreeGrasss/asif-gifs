@@ -211,7 +211,7 @@ for number, item in enumerate(cfg["gifs"]):
     # The generator's own view (zoom 1003) unless gifs.json gives another.
     ZOOM["scale"] = int(item.get("zoom", 1003))
     ZOOM["centre"] = item.get("centre")
-    ZOOM["anim_wait"] = item.get("anim_wait")
+    ZOOM["anim_wait"] = item.get("anim_wait", cfg.get("anim_wait"))
     ZOOM["projection"] = item.get("projection")
     keys = [str(k) for k in item["keys"]]
     wind_lines = not (len(keys) >= 6 and keys[1] == "6" and keys[5] == "2")     # custom setting with the lines switched off
@@ -247,7 +247,7 @@ for number, item in enumerate(cfg["gifs"]):
             probe = Image.open(kept[min(len(kept) - 1, int(item.get("now", 24)))]).convert("L").resize((780, 480)).crop((40, 20, 740, 400))
             detail = sum(abs(p - q) for p, q in zip(probe.getdata(), probe.filter(ImageFilter.GaussianBlur(2)).getdata())) / (700 * 380)
             print(f"detail in the picture: {detail:.1f}")
-            if detail < 5:
+            if detail < 4:                                      # with the larger pictures the lines are finer: good is 6 and more (23 Dec 2026)
                 print(f"!! {item['name']} came out washed-out, making it once more")
                 for g in set(WORK.glob("*.gif")) - before:
                     g.unlink()

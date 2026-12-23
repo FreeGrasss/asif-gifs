@@ -17,10 +17,10 @@ concurrency: { group: pages, cancel-in-progress: false }   # a new run waits: Gi
 jobs:
   make:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 110
     strategy:
       fail-fast: false
-      matrix: { part: [0, 1, 2, 3, 4] }
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,7 +36,7 @@ jobs:
             echo "::warning::browser install failed (try $try), waiting"; sleep 30
           done
       - name: Make the animations (on a virtual screen)
-        env: { PART: "${{ matrix.part }}", PARTS: "5" }
+        env: { PART: "${{ matrix.part }}", PARTS: "9" }
         run: xvfb-run -a -s "-screen 0 2700x1600x24" python make_gifs.py
       - uses: actions/upload-artifact@v4
         with: { name: "part-${{ matrix.part }}", path: site, retention-days: 1 }
