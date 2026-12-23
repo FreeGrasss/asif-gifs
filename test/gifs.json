@@ -5,24 +5,15 @@
  "gifs": [
   {
    "group": "At the surface",
-   "name": "Globe 600",
+   "name": "Stereo 1000",
    "keys": [
     "2",
     "2"
    ],
    "now": 24,
-   "zoom": 600
-  },
-  {
-   "group": "At the surface",
-   "name": "Stereo 490",
-   "keys": [
-    "2",
-    "2"
-   ],
-   "now": 24,
-   "zoom": 490,
-   "projection": "stereographic"
+   "zoom": 1000,
+   "projection": "stereographic",
+   "anim_wait": 13000
   }
  ]
 }
