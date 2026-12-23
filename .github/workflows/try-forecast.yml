@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy
-      - run: which ffmpeg || (curl -s -L -m 200 -o /tmp/ff.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz && mkdir /tmp/ff && tar xf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1 && sudo cp /tmp/ff/ffmpeg /usr/local/bin/)
+      - run: which ffmpeg || (pip install -q imageio-ffmpeg && sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
       - run: time python flow/flow.py $(cat test/flow.txt)
       - if: always()
         run: |
