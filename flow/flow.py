@@ -121,7 +121,7 @@ def hycom(kind, zero):
     j, i = ((r * np.sin(a) + 3600) / 3.6).astype(int), ((r * np.cos(a) + 3600) / 3.6).astype(int); out = (j < 0) | (i < 0) | (j > 1999) | (i > 1999); j, i = np.clip(j, 0, 1999), np.clip(i, 0, 1999); got = []
     for d in days:
         f = keep / f"{d}_{kind}.webp"
-        if not f.exists(): f.write_bytes(urllib.request.urlopen(f"{home}hycom/{d}/{kind}.webp", timeout=90).read())
+        if not f.exists(): f.write_bytes(urllib.request.urlopen(f"{home}{d}/{kind}.webp", timeout=90).read())
         q = np.asarray(Image.open(f).convert("RGB"))[i, j]; q = q.copy(); q[out] = 1; got.append(np.ascontiguousarray(q if kind == "drift" else q[..., 0]))
     return [dt.datetime.fromisoformat(d) + dt.timedelta(hours=12) for d in days], got
 
@@ -174,6 +174,27 @@ def fixed(ice):
     return s
 
 
+def centres(data, hours):
+    """The highs and lows, followed through the week: one line of life for each, so that a letter glides along with its storm and stays long enough to read.
+    [(letter, first hour, x, y, pressure)], a value for every hour. A centre that is away for less than nine hours keeps its letter; one that lives shorter than twelve gets none."""
+    live, done = [], []
+    for h in range(-BACK, AHEAD + 1):
+        i = min((h + BACK) // 3, len(data) - 2); a = (h - hours[i]) / 3; q = soft(data[i][1]["p"] * (1 - a) + data[i + 1][1]["p"] * a, 3)[1::3, 1::3]; win = np.lib.stride_tricks.sliding_window_view(np.pad(q, 9, mode="edge"), (19, 19)); spots = []
+        for hit, word in (((q == win.min((2, 3))) & (q < 1002), "L"), ((q == win.max((2, 3))) & (q > 1024), "H")):
+            for y, x in np.argwhere(hit):
+                if 0 < y < q.shape[0] - 1 and 0 < x < q.shape[1] - 1: spots.append((word, gx[y * 3 + 1, x * 3 + 1], gy[y * 3 + 1, x * 3 + 1], q[y, x]))
+        for tr in sorted(live, key=lambda v: -len(v["at"])):
+            near = [(math.hypot(s[1] - tr["at"][-1][1], s[2] - tr["at"][-1][2]), n) for n, s in enumerate(spots) if s and s[0] == tr["w"]]
+            if near and min(near)[0] * KM < 320 + 60 * (h - tr["at"][-1][0]): n = min(near)[1]; tr["at"].append((h, *spots[n][1:])); spots[n] = None
+        live += [dict(w=s[0], at=[(h, *s[1:])]) for s in spots if s]; done += [v for v in live if h - v["at"][-1][0] >= 9]; live = [v for v in live if h - v["at"][-1][0] < 9]
+    out = []
+    for v in done + live:
+        at = np.array(v["at"]); hs = np.arange(at[0, 0], at[-1, 0] + 1)
+        if len(hs) < 12: continue
+        x, y, p = [np.interp(hs, at[:, 0], at[:, k]) for k in (1, 2, 3)]; k = np.ones(7) / 7; x, y = [np.convolve(np.pad(z, 3, "edge"), k, "valid") for z in (x, y)]; out.append((v["w"], hs[0], x, y, p))
+    return out
+
+
 def film(key, data, zero, ice, run):
     o = FILMS[key]; hours = [q[0] for q in data]; ocean = "hycom" in o; ramp = RAMPS["wind" if ocean else o["colour"]]; vals = np.linspace(ramp[0][0], ramp[-1][0], 256); lut = np.ascontiguousarray(np.stack([np.interp(vals, [r[0] for r in ramp], [r[1][k] for r in ramp]) for k in range(3)], 1).round().astype(np.uint8)); base = fixed(None if ocean else ice)
     if ocean:
@@ -191,7 +212,7 @@ def film(key, data, zero, ice, run):
                         if up or math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]) > 60: dc.move_to(x[i], y[i]); up = False
                         else: dc.line_to(x[i], y[i])
                 dc.set_source_rgba(*[(1, .95, .6), (1, .8, .35), (1, .6, .2), (.95, .35, .15), (.75, .1, .1)][m], .95); dc.set_line_width(1.7); dc.stroke()
-    n = (AHEAD + BACK) * PER + 1; warm = 40; trail = np.zeros((H, W), np.float32); P = np.zeros((8000, 4), np.float32); life = 16. * PER; C.seed(P, len(P), W, H, life); buf = np.zeros((H, W, 4), np.uint8); mp4 = OUT / f"{key}.mp4"; small = TMP / "g"; small.mkdir(exist_ok=True)
+    marks = centres(data, hours); n = (AHEAD + BACK) * PER + 1; warm = 40; trail = np.zeros((H, W), np.float32); P = np.zeros((8000, 4), np.float32); life = 16. * PER; C.seed(P, len(P), W, H, life); buf = np.zeros((H, W, 4), np.uint8); mp4 = OUT / f"{key}.mp4"; small = TMP / "g"; small.mkdir(exist_ok=True)
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE)
     move = 3.6 / PER / KM; push = 10 / 24 / PER / KM if o.get("drift") else move; run_lines = None
     for k in range(-warm, n):
@@ -212,11 +233,12 @@ def film(key, data, zero, ice, run):
                 if len(l) > 12: c.move_to(*l[0]); [c.line_to(*q) for q in l[1::2]]
         c.set_source_rgba(*((.75, .85, .95, .38) if o.get("pal") == "lead" else (.02, .07, .13, .5))); c.set_line_width(1.5); c.stroke()
         c.set_source_surface(base, 0, 0); c.paint()
-        q = p[1::3, 1::3]; win = np.lib.stride_tricks.sliding_window_view(np.pad(q, 9, mode="edge"), (19, 19))
-        for hit, word, col in (((q == win.min((2, 3))) & (q < 1002), "L", (.95, .16, .12)), ((q == win.max((2, 3))) & (q > 1024), "H", (.1, .33, .8))):
-            for y, x in ([] if o.get("depth") else np.argwhere(hit)):
-                X0, Y0 = gx[y * 3 + 1, x * 3 + 1], gy[y * 3 + 1, x * 3 + 1]
-                if 40 < X0 < W - 40 and 130 < Y0 < H - 120: text(c, X0, Y0, word, 34, col, halo=(1, 1, 1, .9), middle=True); text(c, X0, Y0 + 27, f"{q[y, x]:.0f}", 16, col, halo=(1, 1, 1, .9), middle=True)
+        for w_, h0, xs, ys, ps in [] if o.get("depth") else marks:
+            z = h - h0; n_ = len(xs) - 1; end = h0 + n_ >= AHEAD; fade = min(1, (z + 3) / 3 if h0 > -BACK else 1, 1 if end else (n_ + 6 - z) / 5)          # it comes up in three hours and goes in five, after the centre itself is gone
+            if fade <= 0: continue
+            z = float(np.clip(z, 0, n_)); X0, Y0 = np.interp(z, range(n_ + 1), xs), np.interp(z, range(n_ + 1), ys); v_ = ps[int(round(min(z // 3 * 3, n_)))]          # the number changes every three hours, not every picture
+            if 40 < X0 < W - 40 and 112 < Y0 < H - 110:
+                col = (.95, .16, .12) if w_ == "L" else (.1, .33, .8); c.push_group(); text(c, X0, Y0, w_, 36, col, halo=(1, 1, 1, .9), middle=True); text(c, X0, Y0 + 30, f"{v_:.0f}", 20, col, halo=(1, 1, 1, .9), middle=True); c.pop_group_to_source(); c.paint_with_alpha(fade)
         # the words: what, when, and where we are in the week
         t = zero + dt.timedelta(hours=h); c.set_source_rgba(.03, .09, .16, .78); c.rectangle(0, 0, W, 74); c.fill(); c.rectangle(0, H - 58, W, 58); c.fill()
         text(c, 26, 48, o["name"], 30); when = f"{t:%A} {t.day} {t:%B}"; text(c, W / 2 - 200, 47, when, 28); text(c, W / 2 + 330, 47, f"{t.hour:02d}:00 UTC", 28); text(c, W - 190, 47, "forecast" if h > 0 else "now" if h == 0 else "past", 26, (1, .76, .3) if h > 0 else (.62, .86, 1))
