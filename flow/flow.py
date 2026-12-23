@@ -192,8 +192,8 @@ def centres(data, hours):
                 if 61 < la < 82.5 and -58 < lo < -24: continue             # on the ice sheet of Greenland, three kilometres high, the pressure at sea level is only a sum
                 if 0 < y < q.shape[0] - 1 and 0 < x < q.shape[1] - 1: spots.append((word, gx[y * 3 + 1, x * 3 + 1], gy[y * 3 + 1, x * 3 + 1], q[y, x]))
         for tr in sorted(live, key=lambda v: -len(v["at"])):
-            near = [(math.hypot(s[1] - tr["at"][-1][1], s[2] - tr["at"][-1][2]), n) for n, s in enumerate(spots) if s and s[0] == tr["w"]]
-            if near and min(near)[0] * KM < 320 + 60 * (h - tr["at"][-1][0]): n = min(near)[1]; tr["at"].append((h, *spots[n][1:])); spots[n] = None
+            gap = h - tr["at"][-1][0]; near = [(math.hypot(s[1] - tr["at"][-1][1], s[2] - tr["at"][-1][2]), n) for n, s in enumerate(spots) if s and s[0] == tr["w"] and abs(s[3] - tr["at"][-1][3]) < 2.5 + 1.2 * gap]          # another pressure is another storm
+            if near and min(near)[0] * KM < 130 + 50 * gap: n = min(near)[1]; tr["at"].append((h, *spots[n][1:])); spots[n] = None
         live += [dict(w=s[0], at=[(h, *s[1:])]) for s in spots if s]; done += [v for v in live if h - v["at"][-1][0] >= 9]; live = [v for v in live if h - v["at"][-1][0] < 9]
     out = []
     for v in done + live:
