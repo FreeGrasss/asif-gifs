@@ -16,9 +16,9 @@ HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent)); FA
 OUT = Path("site/flow"); OUT.mkdir(parents=True, exist_ok=True); TMP = Path(tempfile.mkdtemp())
 subprocess.run(["gcc", "-O3", "-march=native", "-ffast-math", "-shared", "-fPIC", "-o", str(TMP / "flow.so"), str(HERE / "flow.c"), "-lm"], check=True); C = ctypes.CDLL(str(TMP / "flow.so"))
 F, U, I, f = np.ctypeslib.ndpointer(np.float32, flags="C"), np.ctypeslib.ndpointer(np.uint8, flags="C"), ctypes.c_int, ctypes.c_float
-C.paint.argtypes = [U, I, I, F, I, I, U, I, f, f]; C.seed.argtypes = [F, I, I, I, f]; C.step.argtypes = [F, I, I, F, I, F, F, I, I, f, f, f, f, f]; C.glow.argtypes = [U, F, I]
+C.paint.argtypes = [U, I, I, F, I, I, U, I, f, f]; C.seed.argtypes = [F, I, I, I, f]; C.step.argtypes = [F, I, I, F, I, F, F, I, I, f, f, f, f, f]; C.glow.argtypes = [U, F, I]; C.ice.argtypes = [U, I, U, U, f, U, U, U, I]; C.tint.argtypes = [U, F, I, U, f]
 W, H, GW, GH = 1600, 900, 400, 225                       # the picture, and the grid of the numbers behind it
-KM, MID = 6.9, (150, -330)                                # km per pixel, and the middle of the picture in km from the Pole
+KM, MID = (4.7, (60, -40)) if any(a.startswith("ice_") for a in sys.argv) else (6.9, (150, -330))                                # km per pixel, and the middle of the picture in km from the Pole
 FPS, PER = 24, 3                                         # pictures a second, pictures an hour: eight hours a second
 BACK, AHEAD, SOURCE = 48, 120, "ECMWF"
 R = 6371.0 * (1 + math.sin(math.radians(70)))
@@ -26,6 +26,9 @@ hexes = lambda s: [(v, [int(c[i:i + 2], 16) for i in (1, 3, 5)]) for v, c in s]
 RAMPS = {"temp": hexes([(-50, "#f2d6f5"), (-42, "#b98ad8"), (-34, "#6d4bb0"), (-27, "#3a3f9e"), (-20, "#2a63b8"), (-13, "#2f8fc9"), (-7, "#57b9cf"), (-2, "#a4dcd6"), (0, "#dff0dc"), (.01, "#f3e8a6"), (4, "#efc45c"), (9, "#e5923b"), (15, "#d1572f"), (22, "#9c2430"), (30, "#5a0f2a")]),
          "wind": hexes([(0, "#0b2036"), (5, "#12456a"), (9, "#1a7a86"), (13, "#4fae6a"), (17, "#e3d24f"), (21, "#ee8a34"), (26, "#d6362f"), (32, "#8f1a78"), (40, "#f0c8f0")])}
 FILMS = {"temp_wind": dict(name="Temperature and wind", colour="temp", unit="°C at 2 metres", ticks=[-40, -30, -20, -10, 0, 10, 20]),
+         "ice_wind": dict(name="Ice thickness and wind", hycom="thick", pal="gofs", at=[0, .25, .5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5], ticks=[0, .5, 1, 1.5, 2.5, 4, 5], unit="metres of ice", line=(255, 255, 255)),
+         "ice_leads": dict(name="Leads and wind", hycom="open", pal="lead", at=[-10, -5, -2, 0, 2, 5, 10], ticks=[-10, -5, -2, 0, 2, 5, 10], unit="% a day: leads open", line=(120, 205, 255)),
+         "ice_floor": dict(name="Ice drift and the sea floor", hycom="thick", pal="gofs", at=[0, .25, .5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5], ticks=[0, .5, 1, 1.5, 2.5, 4, 5], unit="metres of ice", line=(255, 255, 255), drift=1, depth=1),
          "wind": dict(name="Wind", colour="wind", unit="metres per second at 10 metres", ticks=[0, 5, 10, 15, 20, 25, 30])}
 
 
@@ -107,6 +110,22 @@ def load_gfs():
     print("GFS run", run, "zero", zero, len(out), "moments", flush=True); return out, zero, np.where(next(q[1]["ice"] for q in out if q[0] == 0) > .15, 1., 0.), run
 
 
+def hycom(kind, zero):
+    """The days of a map of the US Navy's model, as bytes on the picture: [day], array. Made by asif-hycom, on a map of its own: 45 W at the bottom too, 3600 km to every side."""
+    import io, urllib.request
+    from PIL import Image
+    home = "https://freegrasss.github.io/asif-hycom/"; keep = Path("hycom_days"); keep.mkdir(exist_ok=True); have = keep / "hycom.json"
+    if "data" not in sys.argv: have.write_bytes(urllib.request.urlopen(home + "hycom.json", timeout=60).read())
+    days = [d for d in json.loads(have.read_text())["fields"][kind]["days"] if (zero - dt.timedelta(hours=BACK + 24)).strftime("%Y-%m-%d") <= d <= (zero + dt.timedelta(hours=AHEAD + 24)).strftime("%Y-%m-%d")]
+    px, py = np.meshgrid(np.arange(W) + .5, np.arange(H) + .5); X, Y = (px - W / 2) * KM + MID[0], (py - H / 2) * KM - MID[1]; c = 2 * np.arctan(np.hypot(X, Y) / R); r = 2 * 6371.0 * np.tan(c / 2); a = np.arctan2(X, Y)
+    j, i = ((r * np.sin(a) + 3600) / 3.6).astype(int), ((r * np.cos(a) + 3600) / 3.6).astype(int); out = (j < 0) | (i < 0) | (j > 1999) | (i > 1999); j, i = np.clip(j, 0, 1999), np.clip(i, 0, 1999); got = []
+    for d in days:
+        f = keep / f"{d}_{kind}.webp"
+        if not f.exists(): f.write_bytes(urllib.request.urlopen(f"{home}hycom/{d}/{kind}.webp", timeout=90).read())
+        q = np.asarray(Image.open(f).convert("RGB"))[i, j]; q = q.copy(); q[out] = 1; got.append(np.ascontiguousarray(q if kind == "drift" else q[..., 0]))
+    return [dt.datetime.fromisoformat(d) + dt.timedelta(hours=12) for d in days], got
+
+
 def text(c, x, y, s, size, colour=(1, 1, 1), bold=True, halo=None, middle=False):
     c.select_font_face("DejaVu Sans", 0, 1 if bold else 0); c.set_font_size(size)
     if middle: e = c.text_extents(s); x -= e[2] / 2 + e[0]; y -= e[3] / 2 + e[1]
@@ -156,27 +175,46 @@ def fixed(ice):
 
 
 def film(key, data, zero, ice, run):
-    o = FILMS[key]; hours = [q[0] for q in data]; ramp = RAMPS[o["colour"]]; vals = np.linspace(ramp[0][0], ramp[-1][0], 256); lut = np.ascontiguousarray(np.stack([np.interp(vals, [r[0] for r in ramp], [r[1][k] for r in ramp]) for k in range(3)], 1).round().astype(np.uint8)); base = fixed(ice)
+    o = FILMS[key]; hours = [q[0] for q in data]; ocean = "hycom" in o; ramp = RAMPS["wind" if ocean else o["colour"]]; vals = np.linspace(ramp[0][0], ramp[-1][0], 256); lut = np.ascontiguousarray(np.stack([np.interp(vals, [r[0] for r in ramp], [r[1][k] for r in ramp]) for k in range(3)], 1).round().astype(np.uint8)); base = fixed(None if ocean else ice)
+    if ocean:
+        P_ = json.loads((HERE / "ice.json").read_text()); days, maps = hycom(o["hycom"], zero); lo_, hi_ = {"thick": (0, 6), "open": (-20, 20)}[o["hycom"]]; cols = np.array([[int(q[i:i + 2], 16) for i in (1, 3, 5)] for q in P_["pal"][o["pal"]]], float); value = lo_ + (np.arange(256) - 2) / 253 * (hi_ - lo_)
+        spot = np.interp(value, o["at"], np.linspace(0, len(cols) - 1, len(o["at"]))); lut2 = np.ascontiguousarray(np.stack([np.interp(spot, np.arange(len(cols)), cols[:, k]) for k in range(3)], 1).round().astype(np.uint8)); none = int(round((0 - lo_) / (hi_ - lo_) * 253)) + 2
+        LAND, SEA_ = np.array([58, 62, 68], np.uint8), np.array([10, 26, 44], np.uint8); where = lambda t: float(np.clip(np.interp((t - days[0]).total_seconds(), [(q - days[0]).total_seconds() for q in days], range(len(days))), 0, len(days) - 1.0001))
+        if o.get("drift"):
+            _, dr = hycom("drift", zero); small_ = [q[H // GH // 2::H // GH, W // GW // 2::W // GW].astype(np.float32) for q in dr]; dr = [(np.where(q[..., 2] == 255, (q[..., 0] - 2) / 253 * 180 - 90, 0).astype(np.float32), np.where(q[..., 2] == 255, (q[..., 1] - 2) / 253 * 180 - 90, 0).astype(np.float32)) for q in small_]
+        if o.get("depth"):
+            dc = cairo.Context(base)
+            for m, (d_, L) in enumerate(P_["depth"].items()):
+                for l in L:
+                    q = np.array(l).reshape(-1, 2); x, y = place(q[:, 1], q[:, 0]); up = True
+                    for i in range(len(x)):
+                        if up or math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]) > 60: dc.move_to(x[i], y[i]); up = False
+                        else: dc.line_to(x[i], y[i])
+                dc.set_source_rgba(*[(1, .95, .6), (1, .8, .35), (1, .6, .2), (.95, .35, .15), (.75, .1, .1)][m], .95); dc.set_line_width(1.7); dc.stroke()
     n = (AHEAD + BACK) * PER + 1; warm = 40; trail = np.zeros((H, W), np.float32); P = np.zeros((8000, 4), np.float32); life = 16. * PER; C.seed(P, len(P), W, H, life); buf = np.zeros((H, W, 4), np.uint8); mp4 = OUT / f"{key}.mp4"; small = TMP / "g"; small.mkdir(exist_ok=True)
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE)
-    move = 3.6 / PER / KM; run_lines = None
+    move = 3.6 / PER / KM; push = 10 / 24 / PER / KM if o.get("drift") else move; run_lines = None
     for k in range(-warm, n):
-        h = -BACK + max(k, 0) / PER; i = min(int((h + BACK) // 3), len(data) - 2); a = (h - hours[i]) / 3; A, B = data[i][1], data[i + 1][1]; mix = lambda q: (A[q] * (1 - a) + B[q] * a).astype(np.float32); u, v = mix("u"), mix("v")
-        C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * move).astype(np.float32)), np.ascontiguousarray((v * SCALE * move).astype(np.float32)), GW, GH, .5 ** (1 / (2.6 * PER)), life, .95, 2 * move, 15 * move)
+        h = -BACK + max(k, 0) / PER; i = min(int((h + BACK) // 3), len(data) - 2); a = (h - hours[i]) / 3; A, B = data[i][1], data[i + 1][1]; mix = lambda q: (A[q] * (1 - a) + B[q] * a).astype(np.float32); u, v = mix("u"), mix("v"); now = zero + dt.timedelta(hours=h)
+        if ocean:
+            g_ = where(now); i_ = int(g_); a_ = g_ - i_
+        if o.get("drift"): u, v = [(dr[i_][q] * (1 - a_) + dr[i_ + 1][q] * a_).astype(np.float32) * s_ for q, s_ in ((0, 1.), (1, -1.))]          # km a day; ten times as fast as the clock, otherwise nothing seems to move
+        C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * push).astype(np.float32)), np.ascontiguousarray((v * SCALE * push).astype(np.float32)), GW, GH, .5 ** (1 / (2.6 * PER)), life, .95, *((3 * push, 30 * push) if o.get("drift") else (2 * move, 15 * move)))
         if k < 0: continue
-        field = mix("t") if o["colour"] == "temp" else np.hypot(u, v); C.paint(buf, W, H, np.ascontiguousarray(field), GW, GH, lut, 256, ramp[0][0], ramp[-1][0])
+        if ocean: C.ice(buf, W * H, maps[i_], maps[i_ + 1], a_, lut2, LAND, SEA_, none)
+        field = None if ocean else mix("t") if o["colour"] == "temp" else np.hypot(u, v); ocean or C.paint(buf, W, H, np.ascontiguousarray(field), GW, GH, lut, 256, ramp[0][0], ramp[-1][0])
         s = cairo.ImageSurface.create_for_data(memoryview(buf.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(s); p = mix("p")
-        C.glow(buf, trail, W * H)
+        C.tint(buf, trail, W * H, np.array(o["line"], np.uint8), .8) if ocean else C.glow(buf, trail, W * H)
         if k % 3 == 0 or run_lines is None: p = soft(p, 3); g = contourpy.contour_generator(gx, gy, p); run_lines = [(lv, g.lines(lv)) for lv in range(940, 1061, 8)]
         c.set_line_join(1)
-        for lv, ls in run_lines:
+        for lv, ls in ([] if o.get("depth") else run_lines):
             for l in ls:
                 if len(l) > 12: c.move_to(*l[0]); [c.line_to(*q) for q in l[1::2]]
-        c.set_source_rgba(.02, .07, .13, .5); c.set_line_width(1.5); c.stroke()
+        c.set_source_rgba(*((.75, .85, .95, .38) if o.get("pal") == "lead" else (.02, .07, .13, .5))); c.set_line_width(1.5); c.stroke()
         c.set_source_surface(base, 0, 0); c.paint()
         q = p[1::3, 1::3]; win = np.lib.stride_tricks.sliding_window_view(np.pad(q, 9, mode="edge"), (19, 19))
         for hit, word, col in (((q == win.min((2, 3))) & (q < 1002), "L", (.95, .16, .12)), ((q == win.max((2, 3))) & (q > 1024), "H", (.1, .33, .8))):
-            for y, x in np.argwhere(hit):
+            for y, x in ([] if o.get("depth") else np.argwhere(hit)):
                 X0, Y0 = gx[y * 3 + 1, x * 3 + 1], gy[y * 3 + 1, x * 3 + 1]
                 if 40 < X0 < W - 40 and 130 < Y0 < H - 120: text(c, X0, Y0, word, 34, col, halo=(1, 1, 1, .9), middle=True); text(c, X0, Y0 + 27, f"{q[y, x]:.0f}", 16, col, halo=(1, 1, 1, .9), middle=True)
         # the words: what, when, and where we are in the week
@@ -186,9 +224,9 @@ def film(key, data, zero, ice, run):
         for q in range(-BACK, AHEAD + 1):
             m = zero + dt.timedelta(hours=q)
             if m.hour == 12 and q > -BACK + 5: text(c, x0 + (x1 - x0) * (q + BACK) / (BACK + AHEAD), H - 38, f"{m:%a} {m.day}", 15, bold=False, middle=True)
-        b0, b1 = W / 2 + 10, W - 250; lo, hi = o["ticks"][0], o["ticks"][-1]; bar = cairo.LinearGradient(b0, 0, b1, 0); [bar.add_color_stop_rgb((v - lo) / (hi - lo), *[z / 255 for z in lut[int(np.clip((v - vals[0]) / (vals[-1] - vals[0]) * 255, 0, 255))]]) for v in np.linspace(lo, hi, 40)]; c.rectangle(b0, H - 20, b1 - b0, 9); c.set_source(bar); c.fill()
-        for v_ in o["ticks"]: text(c, b0 + (b1 - b0) * (v_ - lo) / (hi - lo), H - 34, f"{v_:g}".replace("-", "−"), 14, bold=False, middle=True)
-        text(c, b1 + 16, H - 34, o["unit"].split(" at ")[0].replace("metres per second", "m/s") + ", pink: ice edge", 13.5, bold=False); text(c, b1 + 16, H - 13, f"{SOURCE} · ASIF Charts", 13.5, bold=False)
+        b0, b1 = W / 2 + 10, W - 250; lo, hi = o["ticks"][0], o["ticks"][-1]; bar = cairo.LinearGradient(b0, 0, b1, 0); ocean or [bar.add_color_stop_rgb((v - lo) / (hi - lo), *[z / 255 for z in lut[int(np.clip((v - vals[0]) / (vals[-1] - vals[0]) * 255, 0, 255))]]) for v in np.linspace(lo, hi, 40)]; ocean and [bar.add_color_stop_rgb(q, *[z / 255 for z in lut2[int(np.clip((np.interp(q, np.linspace(0, 1, len(o["at"])), o["at"]) - lo_) / (hi_ - lo_) * 253 + 2, 2, 255))]]) for q in np.linspace(0, 1, 60)]; c.rectangle(b0, H - 20, b1 - b0, 9); c.set_source(bar); c.fill()
+        for v_ in o["ticks"]: text(c, b0 + (b1 - b0) * (float(np.interp(v_, o["at"], np.linspace(0, 1, len(o["at"])))) if ocean else (v_ - lo) / (hi - lo)), H - 34, f"{v_:g}".replace("-", "−"), 14, bold=False, middle=True)
+        text(c, b1 + 16, H - 34, o["unit"].split(" at ")[0].replace("metres per second", "m/s") + ("" if ocean else ", pink: ice edge"), 13.5, bold=False); text(c, b1 + 16, H - 13, ("US Navy HYCOM" + ("" if o.get("drift") else " + " + SOURCE) if ocean else SOURCE + " · ASIF Charts"), 13.5, bold=False)
         s.flush(); ff.stdin.write(buf.tobytes())
         if k % (2 * PER) == 0: s.write_to_png(str(small / f"{k // (2 * PER):03d}.png"))
         if k == BACK * PER: s.write_to_png(str(TMP / "now.png"))

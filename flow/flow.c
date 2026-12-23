@@ -21,3 +21,9 @@ void step(float*t,int w,int h,float*p,int n,const float*u,const float*v,int gw,i
     float a=bil(u,gw,gh,q[0]*kx,q[1]*ky),b=bil(v,gw,gh,q[0]*kx,q[1]*ky),mx=q[0]+a*.5f,my=q[1]+b*.5f; a=bil(u,gw,gh,mx*kx,my*ky); b=bil(v,gw,gh,mx*kx,my*ky);
     float x=q[0]+a,y=q[1]+b,s=sqrtf(a*a+b*b),k=(s-vmin)/(vmax-vmin); k=k<0?0:k>1?1:k; float in=q[2]/(.15f*life); if(in>1)in=1; line(t,w,h,q[0],q[1],x,y,r*(.7f+.6f*k),in*(.28f+.72f*k)); q[0]=x; q[1]=y; q[2]+=1; } }
 void glow(unsigned char*o,const float*t,int n){ for(int i=0;i<n;i++){ float a=t[i]; if(a<.01f)continue; a*=.86f; for(int k=0;k<3;k++) o[4*i+k]=(unsigned char)(o[4*i+k]*(1-a)+255*a); } }
+
+/* ice of two days (bytes: 0 land, 1 no ice, 2 to 255 the value), a = how far to the second day; lut: 256 colours */
+void ice(unsigned char*out,int n,const unsigned char*A,const unsigned char*B,float a,const unsigned char*lut,const unsigned char*land,const unsigned char*sea,int none){
+  for(int i=0;i<n;i++){ unsigned char*o=out+4*i,p=A[i],q=B[i]; o[3]=255; if(!p||!q){ o[0]=land[2]; o[1]=land[1]; o[2]=land[0]; continue; }
+    float w=(p>1)*(1-a)+(q>1)*a,v=(p>1?p:none)*(1-a)+(q>1?q:none)*a; int k=(int)v; if(k>254)k=254; float f=v-k; const unsigned char*c=lut+3*k; for(int j=0;j<3;j++) o[2-j]=(unsigned char)((c[j]*(1-f)+c[j+3]*f)*w+sea[j]*(1-w)+.5f); } }
+void tint(unsigned char*o,const float*t,int n,const unsigned char*c,float s){ for(int i=0;i<n;i++){ float a=t[i]; if(a<.01f)continue; a*=s; for(int k=0;k<3;k++) o[4*i+2-k]=(unsigned char)(o[4*i+2-k]*(1-a)+c[k]*a); } }
