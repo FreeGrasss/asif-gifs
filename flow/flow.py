@@ -278,6 +278,8 @@ def film(order, key, data, zero, marks):
         elif ocean: C.ice(buf, W * H, maps[i_], maps[i_ + 1], a_, lut, dark, sea, none)
         else: C.paint(buf, W, H, np.ascontiguousarray(np.hypot(u, v) if o["of"] == "speed" else mix(o["of"])), GW, GH, lut, 512, vals[0], vals[-1])
         C.tint(buf, trail, W * H, np.array(o.get("line", (255, 255, 255)), np.uint8), .82)
+        if key == "wind" and VIEW == "arctic" and k == BACK * PER:          # header.jpg: the wind of now without letters and words, the picture behind the title on every page of the site
+            bare = buf.copy(); q = cairo.ImageSurface.create_for_data(memoryview(bare.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(q); c.set_source_surface(base, 0, 0); c.paint_with_alpha(.6); q.flush(); q.write_to_png(str(TMP / "header.png")); subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(TMP / "header.png"), "-q:v", "4", str(OUT / "header.jpg")], check=True)
         s = cairo.ImageSurface.create_for_data(memoryview(buf.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(s); c.set_line_join(1); own = o.get("lines") or (("p", range(920, 1070, 8)) if o.get("press") else None)
         if own:
             if k % 3 == 0 or not lines: g = contourpy.contour_generator(gx, gy, soft(mix(own[0]), 3)); lines = [l for lv in own[1] for l in g.lines(lv) if len(l) > 12]
