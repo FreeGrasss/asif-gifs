@@ -1,5 +1,7 @@
 {
- "_help": "Which animations to make, three times a day. 'keys' are the answers to the menus of Freegrass's generator, in order. Timeframe: 1 next 5 days, 2 next 5 + last 2 days, 3 next 5 + last 5 days, 4 last week. Then a quick setting (1 wind, 2 wind + temperature, 3 water vapour TPW, 4 precipitation 3HPA, 5 cloud water TCW) or 6 for custom: overlay (1 wind, 2 temperature, 3 humidity, 6 precipitation, 8 TPW, 9 TCW, 10 pressure MSLP), height (1 surface, 2 1000 hPa, 3 850, 4 700, 5 500, 6 250, 7 70, 8 10 hPa), frame rate (1 = every hour, 2 = every 2 hours, 4 = every 6 hours), wind lines (1 on, 2 off), playback (1 normal, 2 slow). 'now' is the frame that shows the present moment, used for the still picture. 'zoom' (optional) is how far out the picture is: 1003 is the generator's own close view of the Arctic Ocean, a smaller number zooms out. The number is the radius of the globe in pixels, and the generator keeps a picture with the Pole 360 pixels from the top and only 280 from the bottom, so about 280 is the largest that shows the whole half of the planet (the wrapper then moves the globe up, clear of the labels). Used for the levels high in the atmosphere. 'centre' (optional) is the point in the middle of the picture as [longitude, latitude]; the generator's own is the North Pole with Greenland at the bottom. [0, -89.62] is the South Pole with the Atlantic at the top. 'anim_wait' (optional) gives the wind lines more milliseconds to draw before each picture is taken; not needed so far. 'gif_every' (optional): keep only every so-manyth picture in the forum GIF; with one-hour steps and gif_every 2 the video on the site has a picture for every hour and the GIF for every two hours, so the GIF stays the size it was. 'video_fps' (optional): pictures per second in the video; the generator's own is 10.",
+ "_help": "Which animations to make, three times a day. 'keys' are the answers to the menus of Freegrass's generator, in order. Timeframe: 1 next 5 days, 2 next 5 + last 2 days, 3 next 5 + last 5 days, 4 last week. Then a quick setting (1 wind, 2 wind + temperature, 3 water vapour TPW, 4 precipitation 3HPA, 5 cloud water TCW) or 6 for custom: overlay (1 wind, 2 temperature, 3 humidity, 6 precipitation, 8 TPW, 9 TCW, 10 pressure MSLP), height (1 surface, 2 1000 hPa, 3 850, 4 700, 5 500, 6 250, 7 70, 8 10 hPa), frame rate (1 = every hour, 2 = every 2 hours, 4 = every 6 hours), wind lines (1 on, 2 off), playback (1 normal, 2 slow). 'now' is the frame that shows the present moment, used for the still picture. 'zoom' (optional) is how far out the picture is: 1003 is the generator's own close view of the Arctic Ocean, a smaller number zooms out. The number is the radius of the globe in pixels, and the generator keeps a picture with the Pole 360 pixels from the top and only 280 from the bottom, so about 280 is the largest that shows the whole half of the planet (the wrapper then moves the globe up, clear of the labels). Used for the levels high in the atmosphere. 'centre' (optional) is the point in the middle of the picture as [longitude, latitude]; the generator's own is the North Pole with Greenland at the bottom. [0, -89.62] is the South Pole with the Atlantic at the top. 'anim_wait' (optional) gives the wind lines more milliseconds to draw before each picture is taken; not needed so far. 'gif_every' (optional): keep only every so-manyth picture in the forum GIF; with one-hour steps and gif_every 2 the video on the site has a picture for every hour and the GIF for every two hours, so the GIF stays the size it was. 'video_fps' (optional): pictures per second in the video; the generator's own is 10. 'sharp': the pictures are this many times larger than the generator's own (for zooming in on the site; the GIF keeps its size). 'crf': quality of the videos.",
+ "sharp": 1.5,
+ "crf": 23,
  "gifs": [
   {
    "group": "At the surface",
@@ -15,7 +17,8 @@
    ],
    "now": 48,
    "gif_every": 2,
-   "video_fps": 15
+   "video_fps": 15,
+   "zoom": 760
   },
   {
    "group": "At the surface",
@@ -31,7 +34,8 @@
    ],
    "now": 48,
    "gif_every": 2,
-   "video_fps": 15
+   "video_fps": 15,
+   "zoom": 760
   },
   {
    "group": "At the surface",
@@ -47,7 +51,8 @@
    ],
    "now": 48,
    "gif_every": 2,
-   "video_fps": 15
+   "video_fps": 15,
+   "zoom": 760
   },
   {
    "group": "At the surface",
@@ -61,7 +66,8 @@
     "1",
     "1"
    ],
-   "now": 24
+   "now": 24,
+   "zoom": 760
   },
   {
    "group": "At the surface",
@@ -77,7 +83,8 @@
    ],
    "now": 48,
    "gif_every": 2,
-   "video_fps": 15
+   "video_fps": 15,
+   "zoom": 760
   },
   {
    "group": "At the surface",
@@ -86,7 +93,8 @@
     "2",
     "3"
    ],
-   "now": 24
+   "now": 24,
+   "zoom": 760
   },
   {
    "group": "Higher up",
