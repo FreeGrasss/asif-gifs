@@ -20,7 +20,7 @@ C.paint.argtypes = [U, I, I, F, I, I, U, I, f, f]; C.seed.argtypes = [F, I, I, I
 W, H, GW, GH = 1600, 900, 400, 225                       # the picture, and the grid of the numbers behind it
 KM, MID = 6.9, (150, -330)                                # km per pixel, and the middle of the picture in km from the Pole
 FPS, PER = 24, 3                                         # pictures a second, pictures an hour: eight hours a second
-BACK, AHEAD = 48, 120
+BACK, AHEAD, SOURCE = 48, 120, "ECMWF"
 R = 6371.0 * (1 + math.sin(math.radians(70)))
 hexes = lambda s: [(v, [int(c[i:i + 2], 16) for i in (1, 3, 5)]) for v, c in s]
 RAMPS = {"temp": hexes([(-50, "#f2d6f5"), (-42, "#b98ad8"), (-34, "#6d4bb0"), (-27, "#3a3f9e"), (-20, "#2a63b8"), (-13, "#2f8fc9"), (-7, "#57b9cf"), (-2, "#a4dcd6"), (0, "#dff0dc"), (.01, "#f3e8a6"), (4, "#efc45c"), (9, "#e5923b"), (15, "#d1572f"), (22, "#9c2430"), (30, "#5a0f2a")]),
@@ -82,6 +82,29 @@ def load():
     with ThreadPoolExecutor(3) as pool: out = sorted(pool.map(one, need), key=lambda q: q[0])
     ice = next((q[1]["ice"] for q in out if q[0] >= 0 and q[1].get("ice") is not None), None); print("run", run, "zero", zero, len(out), "moments", flush=True)
     return out, zero, ice, run
+
+
+def load_gfs():
+    """The same from NOAA's GFS (public domain), from NOAA's open copy on Amazon, which does not refuse: a quarter of a degree, every three hours."""
+    import eccodes
+    import forecast as fc
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0); url = lambda r, s: f"https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.{r:%Y%m%d}/{r:%H}/atmos/gfs.t{r:%H}z.pgrb2.0p25.f{s:03d}"
+    run = now.replace(hour=now.hour // 6 * 6)
+    for _ in range(6):
+        try: fc.fetch(url(run, 132) + ".idx", tries=1, t=30); break
+        except Exception: run -= dt.timedelta(hours=6)
+    zero = now.replace(hour=now.hour // 3 * 3); want = {("TMP", "2 m above ground"): "t", ("UGRD", "10 m above ground"): "u", ("VGRD", "10 m above ground"): "w", ("PRMSL", "mean sea level"): "p", ("ICEC", "surface"): "ice"}
+
+    def one(h):
+        t = zero + dt.timedelta(hours=h); r = run if t >= run else t.replace(hour=t.hour // 6 * 6); s = int((t - r).total_seconds() // 3600); rows = [l.split(":") for l in fc.fetch(url(r, s) + ".idx").decode().splitlines()]; got = {}
+        for i, q in enumerate(rows):
+            k = want.get((q[3], q[4]))
+            if not k or k in got or (k == "ice" and h): continue
+            a, b = int(q[1]), int(rows[i + 1][1]); gid = eccodes.codes_new_from_message(fc.fetch(url(r, s), a, b - a)); v = eccodes.codes_get_values(gid).reshape(721, 1440); miss = eccodes.codes_get(gid, "missingValue"); got[k] = on_map(np.where(v == miss, 0, v)); eccodes.codes_release(gid)
+        a = np.radians(LON + 45); u, w = got["u"], got["w"]
+        return h, dict(t=got["t"] - 273.15, u=(u * np.cos(a) - w * np.sin(a)).astype(np.float32), v=(-(u * np.sin(a)) - w * np.cos(a)).astype(np.float32), p=got["p"] / 100, ice=got.get("ice"))
+    with ThreadPoolExecutor(6) as pool: out = sorted(pool.map(one, range(-BACK, AHEAD + 1, 3)), key=lambda q: q[0])
+    print("GFS run", run, "zero", zero, len(out), "moments", flush=True); return out, zero, np.where(next(q[1]["ice"] for q in out if q[0] == 0) > .15, 1., 0.), run
 
 
 def text(c, x, y, s, size, colour=(1, 1, 1), bold=True, halo=None, middle=False):
@@ -165,7 +188,7 @@ def film(key, data, zero, ice, run):
             if m.hour == 12 and q > -BACK + 5: text(c, x0 + (x1 - x0) * (q + BACK) / (BACK + AHEAD), H - 38, f"{m:%a} {m.day}", 15, bold=False, middle=True)
         b0, b1 = W / 2 + 10, W - 250; lo, hi = o["ticks"][0], o["ticks"][-1]; bar = cairo.LinearGradient(b0, 0, b1, 0); [bar.add_color_stop_rgb((v - lo) / (hi - lo), *[z / 255 for z in lut[int(np.clip((v - vals[0]) / (vals[-1] - vals[0]) * 255, 0, 255))]]) for v in np.linspace(lo, hi, 40)]; c.rectangle(b0, H - 20, b1 - b0, 9); c.set_source(bar); c.fill()
         for v_ in o["ticks"]: text(c, b0 + (b1 - b0) * (v_ - lo) / (hi - lo), H - 34, f"{v_:g}".replace("-", "−"), 14, bold=False, middle=True)
-        text(c, b1 + 16, H - 34, o["unit"].split(" at ")[0].replace("metres per second", "m/s") + ", pink: ice edge", 13.5, bold=False); text(c, b1 + 16, H - 13, "ECMWF · ASIF Charts", 13.5, bold=False)
+        text(c, b1 + 16, H - 34, o["unit"].split(" at ")[0].replace("metres per second", "m/s") + ", pink: ice edge", 13.5, bold=False); text(c, b1 + 16, H - 13, f"{SOURCE} · ASIF Charts", 13.5, bold=False)
         s.flush(); ff.stdin.write(buf.tobytes())
         if k % (2 * PER) == 0: s.write_to_png(str(small / f"{k // (2 * PER):03d}.png"))
         if k == BACK * PER: s.write_to_png(str(TMP / "now.png"))
@@ -178,5 +201,5 @@ if __name__ == "__main__":
     if "data" in sys.argv:                               # fields kept from an earlier run, to try the drawing
         z = np.load("data.npz"); got = ([(int(h), {q: z[q][i].astype(np.float32) for q in "tuvp"}) for i, h in enumerate(z["h"])], dt.datetime.fromisoformat(str(z["zero"])), z["ice"], None)
     else:
-        got = load(); np.savez_compressed("data.npz", h=[q[0] for q in got[0]], zero=got[1].isoformat(), ice=got[2], **{q: np.stack([x[1][q] for x in got[0]]).astype(np.float16) for q in "tuv"}, p=np.stack([x[1]["p"] for x in got[0]]).astype(np.float32))
+        SOURCE = "NOAA GFS" if "gfs" in sys.argv else "ECMWF"; got = load_gfs() if "gfs" in sys.argv else load(); np.savez_compressed("data.npz", h=[q[0] for q in got[0]], zero=got[1].isoformat(), ice=got[2], **{q: np.stack([x[1][q] for x in got[0]]).astype(np.float16) for q in "tuv"}, p=np.stack([x[1]["p"] for x in got[0]]).astype(np.float32))
     for key in [a for a in sys.argv[1:] if a in FILMS] or FILMS: film(key, *got)
