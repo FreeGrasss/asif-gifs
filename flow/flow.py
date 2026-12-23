@@ -63,15 +63,15 @@ def load():
         t = zero + dt.timedelta(hours=h); r = run if t >= run else t.replace(hour=t.hour // 12 * 12); need[h] = (r, int((t - r).total_seconds() // 3600))
 
     def one(h):
-        r, s = need[h]; rows = [json.loads(l) for l in fc.fetch(stem(r, s) + ".index").decode().splitlines() if l.startswith("{")]; got = {}
+        r, s = need[h]; rows = [json.loads(l) for l in fc.fetch(stem(r, s) + ".index", tries=8).decode().splitlines() if l.startswith("{")]; got = {}
         for q in rows:
             if q.get("levtype") == "sfc" and q["param"] in ("2t", "10u", "10v", "msl", "sithick"):
-                gid = eccodes.codes_new_from_message(fc.fetch(stem(r, s) + ".grib2", int(q["_offset"]), int(q["_length"]))); v = eccodes.codes_get_values(gid).reshape(eccodes.codes_get(gid, "Nj"), -1); lo = eccodes.codes_get(gid, "longitudeOfFirstGridPointInDegrees")
+                gid = eccodes.codes_new_from_message(fc.fetch(stem(r, s) + ".grib2", int(q["_offset"]), int(q["_length"]), tries=8)); v = eccodes.codes_get_values(gid).reshape(eccodes.codes_get(gid, "Nj"), -1); lo = eccodes.codes_get(gid, "longitudeOfFirstGridPointInDegrees")
                 if q["param"] == "sithick": v = np.where((v > 0) & (v < 50), v, 0)
                 got[q["param"]] = on_map(v, 90., 180. / (v.shape[0] - 1), lo); eccodes.codes_release(gid)
         a = np.radians(LON + 45); u, w = got["10u"], got["10v"]                 # east and north wind, turned into right and down on the map
         return h, dict(t=got["2t"] - 273.15, u=(u * np.cos(a) - w * np.sin(a)).astype(np.float32), v=(-(u * np.sin(a)) - w * np.cos(a)).astype(np.float32), p=got["msl"] / 100, ice=got.get("sithick"))
-    with ThreadPoolExecutor(6) as pool: out = sorted(pool.map(one, need), key=lambda q: q[0])
+    with ThreadPoolExecutor(3) as pool: out = sorted(pool.map(one, need), key=lambda q: q[0])
     ice = next((q[1]["ice"] for q in out if q[0] >= 0 and q[1].get("ice") is not None), None); print("run", run, "zero", zero, len(out), "moments", flush=True)
     return out, zero, ice, run
 
