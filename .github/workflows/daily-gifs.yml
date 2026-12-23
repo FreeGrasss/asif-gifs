@@ -43,15 +43,31 @@ jobs:
       - run: python forecast.py
       - uses: actions/upload-artifact@v4
         with: { name: forecast, path: site, retention-days: 1, if-no-files-found: ignore }
+  globe:
+    # The numbers for the globe (globe.html). NASA is only asked when it has a new run; otherwise the last pictures are kept.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: { part: [weather, air] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy matplotlib pillow eccodes netCDF4
+      - run: python flow/globe.py ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "globe-${{ matrix.part }}", path: site, retention-days: 1, if-no-files-found: ignore }
   publish:
-    needs: [make, forecast]
+    needs: [make, forecast, globe]
     if: always()
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: site, merge-multiple: true, pattern: "{part-*,forecast}" }
+        with: { path: site, merge-multiple: true, pattern: "{part-*,forecast,globe-*}" }
       - run: python merge_parts.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

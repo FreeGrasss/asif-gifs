@@ -71,5 +71,19 @@ if not (site / "forecast.json").exists():
     except Exception as e:
         print(f"no forecast maps this time: {e!r}")
 
+# The globe: a part that failed keeps its last pictures, for a day and a half (the gases four days: flow/globe.py looks after those itself too).
+for part, sets, hours in (("weather", ("", "j", "p", "r"), 36), ("air", None, 96)):
+    if (site / "globe" / f"{part}.json").exists(): continue
+    try:
+        old = json.loads(urllib.request.urlopen(BASE + f"globe/{part}.json", timeout=60).read()); made = dt.datetime.fromisoformat(old["run"].replace("Z", "+00:00"))
+        if dt.datetime.now(dt.timezone.utc) - made > dt.timedelta(hours=hours): continue
+        (site / "globe").mkdir(exist_ok=True)
+        for _, n in old["frames"]:
+            for name in ([n + k for k in sets] if sets else [g + n for g in old["gas"]]): (site / "globe" / (name + ".webp")).write_bytes(urllib.request.urlopen(BASE + f"globe/{name}.webp", timeout=60).read())
+        if part == "weather": (site / "globe" / "ice.webp").write_bytes(urllib.request.urlopen(BASE + "globe/ice.webp", timeout=60).read())
+        (site / "globe" / f"{part}.json").write_text(json.dumps(old)); print("the globe: carried over", part)
+    except Exception as e:
+        print(f"the globe: no {part} this time: {e!r}")
+
 size = sum(f.stat().st_size for f in site.rglob("*") if f.is_file()) / 1e6
 print(f"the whole site: {size:.0f} MB (GitHub allows 1000)")
