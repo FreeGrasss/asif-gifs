@@ -19,7 +19,12 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy
       - run: which ffmpeg || (pip install -q imageio-ffmpeg && sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
+      - uses: actions/cache/restore@v4
+        with: { path: flow_cache, key: "flow-${{ github.run_id }}", restore-keys: "flow-" }
       - run: time python flow/flow.py $(cat test/flow.txt)
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: flow_cache, key: "flow-${{ github.run_id }}" }
       - if: always()
         run: |
           cp data.npz site/flow/; cd site/flow && git init -q -b flow-test

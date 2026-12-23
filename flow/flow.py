@@ -6,7 +6,7 @@ the air is worked out in between, and the lines are bits of air that really trav
 from picture to picture, and are not drawn anew each time as in a series of screenshots.
 
 python3 flow.py [fake] [key ...]    writes site/flow/<key>.mp4 (for the site), <key>.gif (for the forum) and <key>.jpg"""
-import ctypes, datetime as dt, json, math, os, subprocess, sys, tempfile
+import ctypes, datetime as dt, json, math, os, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cairocffi as cairo
@@ -52,8 +52,8 @@ def load():
         return out, dt.datetime(2026, 12, 23, 12), np.where(LAT > 74, 1., 0.), dt.datetime(2026, 12, 23, 12)
     import eccodes
     import forecast as fc
-    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0); base = fc.ECMWF_BASES[0]
-    stem = lambda run, s: f"{base}/{run:%Y%m%d}/{run:%H}z/ifs/0p25/oper/{run:%Y%m%d%H}0000-{s}h-oper-fc"
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0); keep = Path("flow_cache"); keep.mkdir(exist_ok=True)
+    stem = lambda run, s, base=fc.ECMWF_BASES[0]: f"{base}/{run:%Y%m%d}/{run:%H}z/ifs/0p25/oper/{run:%Y%m%d%H}0000-{s}h-oper-fc"
     run = now.replace(hour=now.hour // 12 * 12)
     for _ in range(5):
         try: fc.fetch(stem(run, 144) + ".index", tries=1, t=30); break
@@ -63,14 +63,22 @@ def load():
         t = zero + dt.timedelta(hours=h); r = run if t >= run else t.replace(hour=t.hour // 12 * 12); need[h] = (r, int((t - r).total_seconds() // 3600))
 
     def one(h):
-        r, s = need[h]; rows = [json.loads(l) for l in fc.fetch(stem(r, s) + ".index", tries=8).decode().splitlines() if l.startswith("{")]; got = {}
+        r, s = need[h]; name = keep / f"{r:%Y%m%d%H}_{s}_{W}_{KM}_{MID[0]}_{MID[1]}.npz"          # what an earlier run fetched is not fetched again
+        if name.exists(): z = np.load(name); return h, {q: z[q].astype(np.float32) for q in z.files}
+        for n in range(10):                                  # two servers, in turns: the copy on Amazon refuses when it is busy
+            try: got = fields(r, s, fc.ECMWF_BASES[(n + h // 3) % 2]); np.savez_compressed(name, **{q: v.astype(np.float32 if q == "p" else np.float16) for q, v in got.items()}); return h, got
+            except Exception as e: err = e; time.sleep(4 * (n + 1))
+        raise err
+
+    def fields(r, s, base):
+        rows = [json.loads(l) for l in fc.fetch(stem(r, s, base) + ".index", tries=1, t=40).decode().splitlines() if l.startswith("{")]; got = {}
         for q in rows:
             if q.get("levtype") == "sfc" and q["param"] in ("2t", "10u", "10v", "msl", "sithick"):
-                gid = eccodes.codes_new_from_message(fc.fetch(stem(r, s) + ".grib2", int(q["_offset"]), int(q["_length"]), tries=8)); v = eccodes.codes_get_values(gid).reshape(eccodes.codes_get(gid, "Nj"), -1); lo = eccodes.codes_get(gid, "longitudeOfFirstGridPointInDegrees")
+                gid = eccodes.codes_new_from_message(fc.fetch(stem(r, s, base) + ".grib2", int(q["_offset"]), int(q["_length"]), tries=2, t=60)); v = eccodes.codes_get_values(gid).reshape(eccodes.codes_get(gid, "Nj"), -1); lo = eccodes.codes_get(gid, "longitudeOfFirstGridPointInDegrees")
                 if q["param"] == "sithick": v = np.where((v > 0) & (v < 50), v, 0)
                 got[q["param"]] = on_map(v, 90., 180. / (v.shape[0] - 1), lo); eccodes.codes_release(gid)
         a = np.radians(LON + 45); u, w = got["10u"], got["10v"]                 # east and north wind, turned into right and down on the map
-        return h, dict(t=got["2t"] - 273.15, u=(u * np.cos(a) - w * np.sin(a)).astype(np.float32), v=(-(u * np.sin(a)) - w * np.cos(a)).astype(np.float32), p=got["msl"] / 100, ice=got.get("sithick"))
+        return dict(t=got["2t"] - 273.15, u=(u * np.cos(a) - w * np.sin(a)).astype(np.float32), v=(-(u * np.sin(a)) - w * np.cos(a)).astype(np.float32), p=got["msl"] / 100, **({"ice": got["sithick"]} if "sithick" in got else {}))
     with ThreadPoolExecutor(3) as pool: out = sorted(pool.map(one, need), key=lambda q: q[0])
     ice = next((q[1]["ice"] for q in out if q[0] >= 0 and q[1].get("ice") is not None), None); print("run", run, "zero", zero, len(out), "moments", flush=True)
     return out, zero, ice, run
