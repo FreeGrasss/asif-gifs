@@ -1,10 +1,5 @@
 name: Try forecast maps
-# Development lane for forecast.py: runs it with the words in test/forecast.txt and keeps the pictures on the
-# 'forecast-test' branch. Never touches the published site.
 on:
-  push:
-    branches: [main]
-    paths: ["test/forecast.txt"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,23 +8,18 @@ jobs:
   try:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { view: [arctic, north, south, ice] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy
-      - run: which ffmpeg || (pip install -q imageio-ffmpeg && sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
-      - uses: actions/cache/restore@v4
-        with: { path: flow_cache, key: "flow-${{ github.run_id }}", restore-keys: "flow-" }
-      - run: |
-          python flow/flow.py gfs ice_wind ice_leads ice_floor
-          python flow/flow.py gfs temp_wind wind
-      - uses: actions/cache/save@v4
-        if: always()
-        with: { path: flow_cache, key: "flow-${{ github.run_id }}" }
+      - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy imageio-ffmpeg && (which ffmpeg || sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
+      - run: python flow/flow.py ${{ matrix.view }}
       - if: always()
         run: |
-          cd site/flow && git init -q -b flow-test
+          cd site && git init -q -b flow-${{ matrix.view }}
           git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
           git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Flow test" || exit 0
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" flow-test
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" flow-${{ matrix.view }}
