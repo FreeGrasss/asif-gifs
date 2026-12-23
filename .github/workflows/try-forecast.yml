@@ -17,14 +17,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q numpy matplotlib pillow eccodes && (which ffmpeg || sudo apt-get install -y -qq ffmpeg >/dev/null)
-      - run: python forecast.py $(cat test/forecast.txt)
-      - name: Keep the pictures on the 'forecast-test' branch
-        if: always()
+      - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy
+      - run: which ffmpeg || (curl -s -L -m 200 -o /tmp/ff.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz && mkdir /tmp/ff && tar xf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1 && sudo cp /tmp/ff/ffmpeg /usr/local/bin/)
+      - run: time python flow/flow.py $(cat test/flow.txt)
+      - if: always()
         run: |
-          mkdir -p /tmp/keep && cp site/forecast/*.jpg site/forecast/*.png site/forecast.json /tmp/keep/ 2>/dev/null || true
-          cp site/forecast/nhem_z500_ecmwf.mp4 site/forecast/arctic_temp_ecmwf.mp4 /tmp/keep/ 2>/dev/null || true
-          cd /tmp/keep && git init -q -b forecast-test
+          cd site/flow && git init -q -b flow-test
           git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
-          git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Forecast test pictures" || exit 0
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" forecast-test
+          git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Flow test" || exit 0
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" flow-test
