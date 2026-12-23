@@ -16,7 +16,7 @@ if items:
         have = {i["order"] for i in items}
         for i in json.loads(urllib.request.urlopen(BASE + "index.json", timeout=60).read())["items"]:
             made = dt.datetime.fromisoformat(i["updated"]).replace(tzinfo=dt.timezone.utc)
-            if i.get("video_height") == 900 and i["order"] not in have and dt.datetime.now(dt.timezone.utc) - made < dt.timedelta(hours=36):
+            if i.get("video_height") == 900 and not i["name"].startswith("Leads") and i["order"] not in have and dt.datetime.now(dt.timezone.utc) - made < dt.timedelta(hours=36):
                 for k in ("file", "video", "still"): (site / i[k]).write_bytes(urllib.request.urlopen(BASE + urllib.parse.quote(i[k]), timeout=180).read())
                 items.append(i); print("carried over:", i["name"])
     except Exception as e:
