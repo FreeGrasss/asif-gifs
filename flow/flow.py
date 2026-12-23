@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent)); FA
 OUT = Path("site/flow"); OUT.mkdir(parents=True, exist_ok=True); TMP = Path(tempfile.mkdtemp())
 subprocess.run(["gcc", "-O3", "-march=native", "-ffast-math", "-shared", "-fPIC", "-o", str(TMP / "flow.so"), str(HERE / "flow.c"), "-lm"], check=True); C = ctypes.CDLL(str(TMP / "flow.so"))
 F, U, I, f = np.ctypeslib.ndpointer(np.float32, flags="C"), np.ctypeslib.ndpointer(np.uint8, flags="C"), ctypes.c_int, ctypes.c_float
-C.paint.argtypes = [U, I, I, F, I, I, U, I, f, f]; C.seed.argtypes = [F, I, I, I, f]; C.step.argtypes = [F, I, I, F, I, F, F, I, I, f, f, f, f, f]; C.glow.argtypes = [U, F, I]; C.ice.argtypes = [U, I, U, U, f, U, U, U, I]; C.tint.argtypes = [U, F, I, U, f]
+C.paint.argtypes = [U, I, I, F, I, I, U, I, f, f]; C.seed.argtypes = [F, I, I, I, f]; C.step.argtypes = [F, I, I, F, I, F, F, I, I, f, f, f, f, f]; C.glow.argtypes = [U, F, I]; C.ice.argtypes = [U, I, U, U, f, U, U, U, I]; C.tint.argtypes = [U, F, I, U, f]; C.floor_leads.argtypes = [U, I, U, U, U, f, f, f, U]
 W, H, GW, GH = 1600, 900, 400, 225                       # the picture, and the grid of the numbers behind it
 KM, MID = (4.7, (60, -40)) if any(a.startswith("ice_") for a in sys.argv) else (6.9, (150, -330))                                # km per pixel, and the middle of the picture in km from the Pole
 FPS, PER = 24, 3                                         # pictures a second, pictures an hour: eight hours a second
@@ -28,7 +28,7 @@ RAMPS = {"temp": hexes([(-50, "#f2d6f5"), (-42, "#b98ad8"), (-34, "#6d4bb0"), (-
 FILMS = {"temp_wind": dict(name="Temperature and wind", colour="temp", unit="°C at 2 metres", ticks=[-40, -30, -20, -10, 0, 10, 20]),
          "ice_wind": dict(name="Ice thickness and wind", hycom="thick", pal="gofs", at=[0, .25, .5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5], ticks=[0, .5, 1, 1.5, 2.5, 4, 5], unit="metres of ice", line=(255, 255, 255)),
          "ice_leads": dict(name="Leads and wind", hycom="open", pal="lead", at=[-10, -5, -2, 0, 2, 5, 10], ticks=[-10, -5, -2, 0, 2, 5, 10], unit="% a day: leads open", line=(120, 205, 255)),
-         "ice_floor": dict(name="Ice drift and the sea floor", hycom="thick", pal="gofs", at=[0, .25, .5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5], ticks=[0, .5, 1, 1.5, 2.5, 4, 5], unit="metres of ice", line=(255, 255, 255), drift=1, depth=1),
+         "ice_floor": dict(name="Leads and the sea floor", hycom="open", pal="lead", at=[-10, -5, -2, 0, 2, 5, 10], ticks=[0, 200, 1000, 2000, 3000, 4000], unit="metres deep · yellow: leads open", line=(255, 255, 255), drift=1, depth=1),
          "wind": dict(name="Wind", colour="wind", unit="metres per second at 10 metres", ticks=[0, 5, 10, 15, 20, 25, 30])}
 
 
@@ -110,11 +110,15 @@ def load_gfs():
     print("GFS run", run, "zero", zero, len(out), "moments", flush=True); return out, zero, np.where(next(q[1]["ice"] for q in out if q[0] == 0) > .15, 1., 0.), run
 
 
+def mask():
+    m = cairo.ImageSurface(cairo.FORMAT_A8, W, H); d = cairo.Context(m); d.set_fill_rule(1); shape(d, True); d.fill(); m.flush(); return np.frombuffer(m.get_data(), np.uint8).reshape(H, -1)[:, :W] > 127
+
+
 def hycom(kind, zero):
     """The days of a map of the US Navy's model, as bytes on the picture: [day], array. Made by asif-hycom, on a map of its own: 45 W at the bottom too, 3600 km to every side."""
     import io, urllib.request
     from PIL import Image
-    home = "https://freegrasss.github.io/asif-hycom/"; keep = Path("hycom_days"); keep.mkdir(exist_ok=True); have = keep / "hycom.json"
+    LAND_ = mask(); home = "https://freegrasss.github.io/asif-hycom/"; keep = Path("hycom_days"); keep.mkdir(exist_ok=True); have = keep / "hycom.json"
     if "data" not in sys.argv: have.write_bytes(urllib.request.urlopen(home + "hycom.json", timeout=60).read())
     days = [d for d in json.loads(have.read_text())["fields"][kind]["days"] if (zero - dt.timedelta(hours=BACK + 24)).strftime("%Y-%m-%d") <= d <= (zero + dt.timedelta(hours=AHEAD + 24)).strftime("%Y-%m-%d")]
     px, py = np.meshgrid(np.arange(W) + .5, np.arange(H) + .5); X, Y = (px - W / 2) * KM + MID[0], (py - H / 2) * KM - MID[1]; c = 2 * np.arctan(np.hypot(X, Y) / R); r = 2 * 6371.0 * np.tan(c / 2); a = np.arctan2(X, Y)
@@ -122,7 +126,7 @@ def hycom(kind, zero):
     for d in days:
         f = keep / f"{d}_{kind}.webp"
         if not f.exists(): f.write_bytes(urllib.request.urlopen(f"{home}{d}/{kind}.webp", timeout=90).read())
-        q = np.asarray(Image.open(f).convert("RGB"))[i, j]; q = q.copy(); q[out] = 1; got.append(np.ascontiguousarray(q if kind == "drift" else q[..., 0]))
+        q = np.asarray(Image.open(f).convert("RGB"))[i, j]; q = q.copy(); q[out] = 1; q[out & LAND_] = 0; got.append(np.ascontiguousarray(q if kind == "drift" else q[..., 0]))
     return [dt.datetime.fromisoformat(d) + dt.timedelta(hours=12) for d in days], got
 
 
@@ -134,12 +138,14 @@ def text(c, x, y, s, size, colour=(1, 1, 1), bold=True, halo=None, middle=False)
     c.set_source_rgb(*colour); c.fill()
 
 
-def shape(c):
-    """The land, as a path."""
+def shape(c, whole=False):
+    """The land, as a path; whole: to fill, with the cut at 180 degrees left in."""
     for r in json.loads((HERE / "land.json").read_text()):
         q = np.array(r, float).reshape(-1, 2); x, y = place(np.maximum(q[:, 1], 5), q[:, 0]); cut = np.abs(q[:, 0]) > 179.9
         if x.max() < -300 or x.min() > W + 300 or y.max() < -300 or y.min() > H + 300: continue
-        for i in range(len(x)): (c.move_to if i == 0 or (cut[i] and cut[i - 1]) else c.line_to)(x[i], y[i])
+        if whole and np.abs(np.diff(q, axis=0)).max() > 3:                  # a long straight edge bends on this map
+            q = np.concatenate([q[:1]] + [a + (b - a) * np.linspace(0, 1, int(max(abs(b - a)) // 2) + 2)[1:, None] for a, b in zip(q[:-1], q[1:])]); x, y = place(np.maximum(q[:, 1], 5), q[:, 0])
+        for i in range(len(x)): (c.move_to if i == 0 or (not whole and cut[i] and cut[i - 1]) else c.line_to)(x[i], y[i])
 
 
 def soft(a, n):
@@ -157,7 +163,7 @@ def fixed(ice):
         x, y = place(np.full(361, la), np.arange(361.)); c.move_to(x[0], y[0]); [c.line_to(a, b) for a, b in zip(x, y)]; c.set_dash([2, 9]); c.set_source_rgba(1, 1, 1, .4); c.set_line_width(1.3); c.stroke()
     c.set_dash([])
     if ice is not None:
-        m = cairo.ImageSurface(cairo.FORMAT_A8, W, H); d = cairo.Context(m); d.set_fill_rule(1); shape(d); d.fill(); m.flush(); land = np.frombuffer(m.get_data(), np.uint8).reshape(H, -1)[:, :W] > 127
+        m = cairo.ImageSurface(cairo.FORMAT_A8, W, H); d = cairo.Context(m); d.set_fill_rule(1); shape(d, True); d.fill(); m.flush(); land = np.frombuffer(m.get_data(), np.uint8).reshape(H, -1)[:, :W] > 127
         near = land.copy()
         for _ in range(4): near |= np.roll(near, 1, 0) | np.roll(near, -1, 0) | np.roll(near, 1, 1) | np.roll(near, -1, 1)
         ok = ~land[H // GH // 2::H // GH, W // GW // 2::W // GW]; q = np.where(ok, (ice > .03).astype(np.float32), 0); w = ok.astype(np.float32)          # over land the ice of the sea beside it goes on, so that no line runs along the coast
@@ -204,14 +210,12 @@ def film(key, data, zero, ice, run):
         if o.get("drift"):
             _, dr = hycom("drift", zero); small_ = [q[H // GH // 2::H // GH, W // GW // 2::W // GW].astype(np.float32) for q in dr]; dr = [(np.where(q[..., 2] == 255, (q[..., 0] - 2) / 253 * 180 - 90, 0).astype(np.float32), np.where(q[..., 2] == 255, (q[..., 1] - 2) / 253 * 180 - 90, 0).astype(np.float32)) for q in small_]
         if o.get("depth"):
-            dc = cairo.Context(base)
-            for m, (d_, L) in enumerate(P_["depth"].items()):
+            sf = cairo.ImageSurface(cairo.FORMAT_RGB24, W, H); dc = cairo.Context(sf); dc.set_fill_rule(1); DEEP_ = ["#cfe6ee", "#8fc3da", "#5a9cc4", "#3475a8", "#1c5088", "#0f3364"]; paint_ = lambda q: dc.set_source_rgb(*[int(q[i:i + 2], 16) / 255 for i in (1, 3, 5)]); paint_(DEEP_[0]); dc.paint()
+            for m, L in enumerate(P_["depth"].values()):
                 for l in L:
-                    q = np.array(l).reshape(-1, 2); x, y = place(q[:, 1], q[:, 0]); up = True
-                    for i in range(len(x)):
-                        if up or math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]) > 60: dc.move_to(x[i], y[i]); up = False
-                        else: dc.line_to(x[i], y[i])
-                dc.set_source_rgba(*[(1, .95, .6), (1, .8, .35), (1, .6, .2), (.95, .35, .15), (.75, .1, .1)][m], .95); dc.set_line_width(1.7); dc.stroke()
+                    q = np.array(l).reshape(-1, 2); x, y = place(q[:, 1], q[:, 0]); dc.move_to(x[0], y[0]); [dc.line_to(*z) for z in zip(x[1:], y[1:])]; dc.close_path()
+                paint_(DEEP_[m + 1]); dc.fill()
+            shape(dc, True); dc.set_source_rgb(.23, .245, .265); dc.fill(); sf.flush(); deep = np.ascontiguousarray(np.frombuffer(sf.get_data(), np.uint8).reshape(H, W, 4)[..., 2::-1])
     marks = centres(data, hours); n = (AHEAD + BACK) * PER + 1; warm = 40; trail = np.zeros((H, W), np.float32); P = np.zeros((8000, 4), np.float32); life = 16. * PER; C.seed(P, len(P), W, H, life); buf = np.zeros((H, W, 4), np.uint8); mp4 = OUT / f"{key}.mp4"; small = TMP / "g"; small.mkdir(exist_ok=True)
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE)
     move = 3.6 / PER / KM; push = 10 / 24 / PER / KM if o.get("drift") else move; run_lines = None
@@ -222,7 +226,8 @@ def film(key, data, zero, ice, run):
         if o.get("drift"): u, v = [(dr[i_][q] * (1 - a_) + dr[i_ + 1][q] * a_).astype(np.float32) * s_ for q, s_ in ((0, 1.), (1, -1.))]          # km a day; ten times as fast as the clock, otherwise nothing seems to move
         C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * push).astype(np.float32)), np.ascontiguousarray((v * SCALE * push).astype(np.float32)), GW, GH, .5 ** (1 / (2.6 * PER)), life, .95, *((3 * push, 30 * push) if o.get("drift") else (2 * move, 15 * move)))
         if k < 0: continue
-        if ocean: C.ice(buf, W * H, maps[i_], maps[i_ + 1], a_, lut2, LAND, SEA_, none)
+        if o.get("depth"): C.floor_leads(buf, W * H, deep, maps[i_], maps[i_ + 1], a_, 129 + 12.65 * 1.2, 129 + 12.65 * 7, np.array([255, 214, 40], np.uint8))
+        elif ocean: C.ice(buf, W * H, maps[i_], maps[i_ + 1], a_, lut2, LAND, SEA_, none)
         field = None if ocean else mix("t") if o["colour"] == "temp" else np.hypot(u, v); ocean or C.paint(buf, W, H, np.ascontiguousarray(field), GW, GH, lut, 256, ramp[0][0], ramp[-1][0])
         s = cairo.ImageSurface.create_for_data(memoryview(buf.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(s); p = mix("p")
         C.tint(buf, trail, W * H, np.array(o["line"], np.uint8), .8) if ocean else C.glow(buf, trail, W * H)
@@ -236,18 +241,22 @@ def film(key, data, zero, ice, run):
         for w_, h0, xs, ys, ps in [] if o.get("depth") else marks:
             z = h - h0; n_ = len(xs) - 1; end = h0 + n_ >= AHEAD; fade = min(1, (z + 3) / 3 if h0 > -BACK else 1, 1 if end else (n_ + 6 - z) / 5)          # it comes up in three hours and goes in five, after the centre itself is gone
             if fade <= 0: continue
-            z = float(np.clip(z, 0, n_)); X0, Y0 = np.interp(z, range(n_ + 1), xs), np.interp(z, range(n_ + 1), ys); v_ = ps[int(round(min(z // 3 * 3, n_)))]          # the number changes every three hours, not every picture
+            z = float(np.clip(z, 0, n_)); X0, Y0 = np.interp(z, range(n_ + 1), xs), np.interp(z, range(n_ + 1), ys); v_ = ps.min() if w_ == "L" else ps.max()          # one number for its whole life: the deepest a low gets, the highest a high gets (Freegrass)
             if 40 < X0 < W - 40 and 112 < Y0 < H - 110:
                 col = (.95, .16, .12) if w_ == "L" else (.1, .33, .8); c.push_group(); text(c, X0, Y0, w_, 36, col, halo=(1, 1, 1, .9), middle=True); text(c, X0, Y0 + 30, f"{v_:.0f}", 20, col, halo=(1, 1, 1, .9), middle=True); c.pop_group_to_source(); c.paint_with_alpha(fade)
         # the words: what, when, and where we are in the week
         t = zero + dt.timedelta(hours=h); c.set_source_rgba(.03, .09, .16, .78); c.rectangle(0, 0, W, 74); c.fill(); c.rectangle(0, H - 58, W, 58); c.fill()
-        text(c, 26, 48, o["name"], 30); when = f"{t:%A} {t.day} {t:%B}"; text(c, W / 2 - 200, 47, when, 28); text(c, W / 2 + 330, 47, f"{t.hour:02d}:00 UTC", 28); text(c, W - 190, 47, "forecast" if h > 0 else "now" if h == 0 else "past", 26, (1, .76, .3) if h > 0 else (.62, .86, 1))
+        text(c, 26, 48, o["name"], 30); when = f"{t:%A} {t.day} {t:%B}"; text(c, W / 2 - 200, 47, when, 28); text(c, W / 2 + 330, 47, f"{t.hour:02d}:00 UTC", 28); text(c, W - 190, 44, "forecast" if h > 0 else "now" if h == 0 else "past", 26, (1, .76, .3) if h > 0 else (.62, .86, 1))
+        if not o.get("depth"): text(c, W - 262, 66, "L and H: the lowest and highest they get", 11.5, (.8, .87, .93), bold=False)
         x0, x1 = 26, W / 2 - 60; f1 = x0 + (x1 - x0) * BACK / (BACK + AHEAD); y = H - 24; c.set_source_rgba(.62, .86, 1, .5); c.rectangle(x0, y, f1 - x0, 6); c.fill(); c.set_source_rgba(1, .76, .3, .5); c.rectangle(f1, y, x1 - f1, 6); c.fill(); c.set_source_rgb(1, 1, 1); c.arc(x0 + (x1 - x0) * k / (n - 1), y + 3, 8, 0, 7); c.fill()
         for q in range(-BACK, AHEAD + 1):
             m = zero + dt.timedelta(hours=q)
             if m.hour == 12 and q > -BACK + 5: text(c, x0 + (x1 - x0) * (q + BACK) / (BACK + AHEAD), H - 38, f"{m:%a} {m.day}", 15, bold=False, middle=True)
         b0, b1 = W / 2 + 10, W - 250; lo, hi = o["ticks"][0], o["ticks"][-1]; bar = cairo.LinearGradient(b0, 0, b1, 0); ocean or [bar.add_color_stop_rgb((v - lo) / (hi - lo), *[z / 255 for z in lut[int(np.clip((v - vals[0]) / (vals[-1] - vals[0]) * 255, 0, 255))]]) for v in np.linspace(lo, hi, 40)]; ocean and [bar.add_color_stop_rgb(q, *[z / 255 for z in lut2[int(np.clip((np.interp(q, np.linspace(0, 1, len(o["at"])), o["at"]) - lo_) / (hi_ - lo_) * 253 + 2, 2, 255))]]) for q in np.linspace(0, 1, 60)]; c.rectangle(b0, H - 20, b1 - b0, 9); c.set_source(bar); c.fill()
-        for v_ in o["ticks"]: text(c, b0 + (b1 - b0) * (float(np.interp(v_, o["at"], np.linspace(0, 1, len(o["at"])))) if ocean else (v_ - lo) / (hi - lo)), H - 34, f"{v_:g}".replace("-", "−"), 14, bold=False, middle=True)
+        if o.get("depth"):
+            for m, q in enumerate(DEEP_): paint_c = [int(q[i:i + 2], 16) / 255 for i in (1, 3, 5)]; c.set_source_rgb(*paint_c); c.rectangle(b0 + (b1 - b0) * m / 6, H - 20, (b1 - b0) / 6 + .5, 9); c.fill()
+        for m, v_ in enumerate(o["ticks"]) if o.get("depth") else []: text(c, b0 + (b1 - b0) * m / 6 + 12, H - 34, f"{v_:,}", 14, bold=False, middle=True)
+        for v_ in [] if o.get("depth") else o["ticks"]: text(c, b0 + (b1 - b0) * (float(np.interp(v_, o["at"], np.linspace(0, 1, len(o["at"])))) if ocean else (v_ - lo) / (hi - lo)), H - 34, f"{v_:g}".replace("-", "−"), 14, bold=False, middle=True)
         text(c, b1 + 16, H - 34, o["unit"].split(" at ")[0].replace("metres per second", "m/s") + ("" if ocean else ", pink: ice edge"), 13.5, bold=False); text(c, b1 + 16, H - 13, ("US Navy HYCOM" + ("" if o.get("drift") else " + " + SOURCE) if ocean else SOURCE + " · ASIF Charts"), 13.5, bold=False)
         s.flush(); ff.stdin.write(buf.tobytes())
         if k % (2 * PER) == 0: s.write_to_png(str(small / f"{k // (2 * PER):03d}.png"))

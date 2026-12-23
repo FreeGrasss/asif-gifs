@@ -21,13 +21,15 @@ jobs:
       - run: which ffmpeg || (pip install -q imageio-ffmpeg && sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
       - uses: actions/cache/restore@v4
         with: { path: flow_cache, key: "flow-${{ github.run_id }}", restore-keys: "flow-" }
-      - run: time python flow/flow.py $(cat test/flow.txt)
+      - run: |
+          python flow/flow.py gfs ice_wind ice_leads ice_floor
+          python flow/flow.py gfs temp_wind wind
       - uses: actions/cache/save@v4
         if: always()
         with: { path: flow_cache, key: "flow-${{ github.run_id }}" }
       - if: always()
         run: |
-          cp -r data.npz hycom_days site/flow/; cd site/flow && git init -q -b flow-test
+           cd site/flow && git init -q -b flow-test
           git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
           git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Flow test" || exit 0
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" flow-test

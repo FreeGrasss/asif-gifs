@@ -27,3 +27,8 @@ void ice(unsigned char*out,int n,const unsigned char*A,const unsigned char*B,flo
   for(int i=0;i<n;i++){ unsigned char*o=out+4*i,p=A[i],q=B[i]; o[3]=255; if(!p||!q){ o[0]=land[2]; o[1]=land[1]; o[2]=land[0]; continue; }
     float w=(p>1)*(1-a)+(q>1)*a,v=(p>1?p:none)*(1-a)+(q>1?q:none)*a; int k=(int)v; if(k>254)k=254; float f=v-k; const unsigned char*c=lut+3*k; for(int j=0;j<3;j++) o[2-j]=(unsigned char)((c[j]*(1-f)+c[j+3]*f)*w+sea[j]*(1-w)+.5f); } }
 void tint(unsigned char*o,const float*t,int n,const unsigned char*c,float s){ for(int i=0;i<n;i++){ float a=t[i]; if(a<.01f)continue; a*=s; for(int k=0;k<3;k++) o[4*i+2-k]=(unsigned char)(o[4*i+2-k]*(1-a)+c[k]*a); } }
+
+/* the sea floor, with the leads of two days on it: the more the ice opens, the brighter */
+void floor_leads(unsigned char*out,int n,const unsigned char*bg,const unsigned char*A,const unsigned char*B,float a,float from,float full,const unsigned char*edge){
+  for(int i=0;i<n;i++){ unsigned char*o=out+4*i; const unsigned char*g=bg+3*i; float v=(A[i]>1?A[i]:129)*(1-a)+(B[i]>1?B[i]:129)*a,k=(v-from)/(full-from),w=((A[i]>1)*(1-a)+(B[i]>1)*a)*.24f; k=k<0?0:k>1?1:k; if(!A[i]||!B[i]) k=w=0; o[3]=255;
+    for(int j=0;j<3;j++){ float c=g[j]*(1-w)+255*w; o[2-j]=(unsigned char)(c*(1-k)+edge[j]*k+.5f); } } }
