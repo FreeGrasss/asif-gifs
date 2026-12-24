@@ -29,6 +29,9 @@ BACK, AHEAD = 48, 24 if "short" in sys.argv else 120
 # a picture as in the forecast: three times as fast nobody can follow them
 PAST = "past" in sys.argv; LINE = PER
 if PAST: BACK, AHEAD, PER, FPS = 720, 0, 1, 20
+# "days=10": fewer days back, and then a GIF with a picture every three hours instead of twelve: with twelve it jumps (Freegrass, 25 December 2026: "terrible")
+DAYS = next((int(a[5:]) for a in sys.argv if a.startswith("days=")), 0)
+if PAST and DAYS: BACK = 24 * DAYS
 R = 6371.0 * (1 + math.sin(math.radians(70)))
 VIEWS = {"arctic": (1, 6.9, (150, -330)), "north": (1, 15.4, (0, 0)), "south": (-1, 9.4, (0, 0)), "ice": (1, 4.7, (60, -40)), "southsky": (-1, 15.4, (0, 0)), "southice": (-1, 6.5, (0, 0))}      # pole, km per pixel, middle of the picture in km from the Pole
 VIEW = next(a for a in sys.argv[1:] if a in VIEWS); POLE, KM, MID = VIEWS[VIEW]; SKY = VIEW in ("north", "southsky")
@@ -275,7 +278,7 @@ def film(order, key, data, zero, marks):
         scale = ([(p, lut[int(np.clip((a + (b - a) * p - vals[0]) / (vals[-1] - vals[0]) * 511, 0, 511))]) for p in np.linspace(0, 1, 60)], [((v - a) / (b - a), q) for v, q in tick])
     wind = o.get("wind", ""); fast = {"": 15, "850": 22, "500": 35, "250": 60, "70": 40, "10": 90}[wind]; move = 3.6 / LINE / KM; push = 10 / 24 / LINE / KM if o.get("drift") else move          # the drift of the ice: ten times as fast as the clock, otherwise nothing seems to move
     # the month has a GIF of the four most used films only, for the room
-    every = (12 if key in ("temp_wind", "wind", "pressure", "ice_wind") else 10 ** 6) if PAST else o.get("gif", 2); n, trail, P, life, buf = (AHEAD + BACK) * PER + 1, np.zeros((H, W), np.float32), np.zeros((8500, 4), np.float32), 16. * LINE, np.zeros((H, W, 4), np.uint8); C.seed(P, len(P), W, H, life); cut = (H - VH) // 2; stem = o["name"].replace(": ", "_").replace(" (", "_").replace(")", "").replace(", ", "_").replace(" ", "_").replace(".", "_"); mp4, gif, jpg = [OUT / f"{stem}.{e}" for e in ("mp4", "gif", "jpg")]
+    every = 3 if DAYS else (12 if key in ("temp_wind", "wind", "pressure", "ice_wind") else 10 ** 6) if PAST else o.get("gif", 2); n, trail, P, life, buf = (AHEAD + BACK) * PER + 1, np.zeros((H, W), np.float32), np.zeros((8500, 4), np.float32), 16. * LINE, np.zeros((H, W, 4), np.uint8); C.seed(P, len(P), W, H, life); cut = (H - VH) // 2; stem = o["name"].replace(": ", "_").replace(" (", "_").replace(")", "").replace(", ", "_").replace(" ", "_").replace(".", "_"); mp4, gif, jpg = [OUT / f"{stem}.{e}" for e in ("mp4", "gif", "jpg")]
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{VH}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE); small = TMP / key; small.mkdir(); lines = []
     for k in range(-40, n):
         h = -BACK + max(k, 0) / PER; i = min(int((h + BACK) // 3), len(data) - 2); a = (h - hours[i]) / 3; A, B = data[i][1], data[i + 1][1]; mix = lambda q: (A[q] * (1 - a) + B[q] * a).astype(np.float32); now = zero + dt.timedelta(hours=h)
@@ -306,7 +309,7 @@ def film(order, key, data, zero, marks):
             if o.get("press"): letters(c, marks, h, 0, H, 1.45)
             signs(c, o, W, H, 1.45, now, scale); q.flush(); q.write_to_png(str(small / f"{k // (every * PER):03d}.png"))
     ff.stdin.close(); ff.wait(); run = lambda *a: subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *a], check=True); run("-i", str(TMP / "now.png"), "-q:v", "3", str(jpg)); count = len(list(small.glob("*.png")))
-    if every < 10 ** 6: run("-framerate", "10" if every == 2 else "7", "-i", str(small / "%03d.png"), "-filter_complex", f"scale={GIF[0]}:{GIF[1]}:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", "-final_delay", "120", str(gif))
+    if every < 10 ** 6: run("-framerate", "10" if every in (2, 3) else "7", "-i", str(small / "%03d.png"), "-filter_complex", f"scale={GIF[0]}:{GIF[1]}:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", "-final_delay", "120", str(gif))
     mb = lambda q: round(q.stat().st_size / 1e6, 1) if q.exists() else 0; t0, t1 = zero - dt.timedelta(hours=BACK), zero + dt.timedelta(hours=AHEAD); print(key, n, "pictures", mb(mp4), "MB video", mb(gif), "MB gif", flush=True); period = f"{t0:%Y-%m-%d} to {t1:%Y-%m-%d}"
     return {"order": order, "region": "Arctic" if POLE > 0 else "Antarctic", "hours": [-BACK, AHEAD], "zero": f"{zero:%Y-%m-%dT%H:%M}", "group": o.get("group", "At the surface"), "name": o["name"], "period": period, "file": gif.name if gif.exists() else "", "video": mp4.name, "still": jpg.name, "title": f"{o['name']}: {period}", "mb": mb(gif), "frames": n, "gif_frames": count, "width": GIF[0], "height": GIF[1], "video_width": W, "video_height": VH, "fps": FPS, "video_mb": mb(mp4), "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M")}
 
