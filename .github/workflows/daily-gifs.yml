@@ -46,7 +46,7 @@ jobs:
   globe:
     # The numbers for the globe (globe.html). NASA is only asked when it has a new run; otherwise the last pictures are kept.
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25      # Canada's server is slow at times: then its last maps stay (merge_parts.py), and the films don't have to wait
     continue-on-error: true
     strategy:
       fail-fast: false
