@@ -28,7 +28,7 @@ BACK, AHEAD = 48, 24 if "short" in sys.argv else 120
 # "past": the last thirty days instead of the forecast (Freegrass, 24 December 2026), a picture an hour. The lines then move at a third of the clock, as many pixels
 # a picture as in the forecast: three times as fast nobody can follow them
 PAST = "past" in sys.argv; LINE = PER
-if PAST: BACK, AHEAD, PER = 720, 0, 1
+if PAST: BACK, AHEAD, PER, FPS = 720, 0, 1, 20
 R = 6371.0 * (1 + math.sin(math.radians(70)))
 VIEWS = {"arctic": (1, 6.9, (150, -330)), "north": (1, 15.4, (0, 0)), "south": (-1, 9.4, (0, 0)), "ice": (1, 4.7, (60, -40)), "southsky": (-1, 15.4, (0, 0)), "southice": (-1, 6.5, (0, 0))}      # pole, km per pixel, middle of the picture in km from the Pole
 VIEW = next(a for a in sys.argv[1:] if a in VIEWS); POLE, KM, MID = VIEWS[VIEW]; SKY = VIEW in ("north", "southsky")
@@ -209,6 +209,7 @@ def centres(data, hours):
 
 
 STAY, BACKTO, HOLD, AWAY = 8, 8, 20, 14                 # hours: the letter waits at its lowest or highest, catches up with the storm; the number stays, and fades away
+if PAST: STAY, BACKTO, HOLD, AWAY = 14, 10, 40, 14        # a second and a half to read it
 
 
 def letters(c, marks, h, y0, y1, s):
@@ -282,6 +283,7 @@ def film(order, key, data, zero, marks):
         else: u, v = mix("u" + wind), mix("v" + wind)
         C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * push).astype(np.float32)), np.ascontiguousarray((v * SCALE * push).astype(np.float32)), GW, GH, .5 ** (1 / (2.8 * LINE)), life, .95, *((3 * push, 30 * push) if o.get("drift") else (.12 * fast * move, fast * move)))
         if k < 0: continue
+        if PAST and not ocean and not SKY and k % 24 == 0: base = fixed(data[min((h + BACK) // 3, len(data) - 1).__int__()][1]["ice"])          # the edge of the ice moves in a month
         if o.get("depth"): C.floor_leads(buf, W * H, deep, maps[i_], maps[i_ + 1], a_, 129 + 12.65 * 1.2, 129 + 12.65 * 7, np.array([255, 214, 40], np.uint8))
         elif ocean: C.ice(buf, W * H, maps[i_], maps[i_ + 1], a_, lut, dark, sea, none)
         else: C.paint(buf, W, H, np.ascontiguousarray(np.hypot(u, v) if o["of"] == "speed" else mix(o["of"])), GW, GH, lut, 512, vals[0], vals[-1])
