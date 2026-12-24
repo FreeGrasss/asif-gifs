@@ -216,21 +216,27 @@ def air():
                 print("  again:", repr(e)[:120]); time.sleep(20 * (k + 1))
     web = lambda n: urllib.request.urlopen(urllib.request.Request(SITE + n, headers={"User-Agent": "ASIF Charts"}), timeout=60).read()
     def keep(old):
-        for g in old["gas"]:
-            for _, n in old["frames"]: (OUT / f"{g}{n}.webp").write_bytes(tries(lambda: web(f"{g}{n}.webp")))
+        whole = []
+        for f in old["frames"]:                                         # an hour that is not there for every gas is left out
+            try: got = {g: tries(lambda g=g: web(f"{g}{f[1]}.webp"), 2) for g in old["gas"]}
+            except Exception as e: print("left out", f, repr(e)[:90]); continue
+            for g, b in got.items(): (OUT / f"{g}{f[1]}.webp").write_bytes(b)
+            whole.append(f)
+        old["frames"] = whole
+        if len(whole) < 10: raise SystemExit("the old gases are not complete")
         (OUT / "air.json").write_text(json.dumps(old, separators=(",", ":"))); print("kept the run of", old["run"])
     try: old = json.loads(web("air.json"))
     except Exception: old = None
     try:
         d = {k: tries(lambda k=k: nc.Dataset(NASA + k + ".latest")) for k in (GHG, COL)}; T = {k: [dt.datetime(*x.timetuple()[:5]) for x in nc.num2date(v["time"][:], v["time"].units)] for k, v in d.items()}; run = f"{T[GHG][0]:%Y-%m-%dT%H}:00Z"
         if old and old["run"] == run: return keep(old)                  # nothing new: don't ask NASA for it again
-        times = T[GHG]; gas = {}
+        last = T[COL][-1] + dt.timedelta(minutes=45); times = [t for t in T[GHG] if t <= last]; gas = {}
         for g, (src, names, k, r, _) in GAS.items():
             t0 = time.time(); at = [int(np.argmin([abs((x - t).total_seconds()) for x in T[src]])) for t in times]; step = at[1] - at[0]; maps = []
             for i in range(0, len(times), 5):
                 part = at[i:i + 5]
-                def ask(): return sum(np.ma.filled(d[src][n][part[0]:part[-1] + 1:step, ::2, ::2].astype(float), np.nan) for n in names)
-                a = tries(ask) * k; a = a[:, :360][:, ::-1]; a = np.roll(a, -360, 2)              # north up, from Greenwich
+                def ask(): return sum(np.ma.filled(d[src][n][part[0]:part[-1] + 1:max(1, step), ::2, ::2].astype(float), np.nan) for n in names)
+                a = tries(ask) * k; a = a[:len(part)]; assert len(a) == len(part), "an hour is missing"; a = a[:, :360][:, ::-1]; a = np.roll(a, -360, 2)              # north up, from Greenwich
                 maps += list(np.nanmean(a.reshape(len(a), 180, 2, 360, 2), (2, 4)))
             m = np.array(maps); q = np.nanpercentile(m, [0, .5, 5, 50, 95, 99.5, 100])
             if r is None: s = 10 if g == "ch4" else 1; r = (float(np.floor(q[2 if g == "ch4" else 1] / s) * s), float(np.ceil(q[5] / s) * s), .55 if g == "ch4" else 1)   # methane: more colours for the north, where the numbers lie close together

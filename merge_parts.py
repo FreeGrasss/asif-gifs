@@ -84,7 +84,12 @@ for part, file, hours in (("weather", "weather.json", 36), ("air", "air.json", 9
         old = json.loads(urllib.request.urlopen(BASE + "globe/" + file, timeout=60).read()); made = dt.datetime.fromisoformat(old["run"].replace("Z", "+00:00"))
         if dt.datetime.now(dt.timezone.utc) - made > dt.timedelta(hours=hours): continue
         def bring(name): f = site / "globe" / (name + ".webp"); f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(urllib.request.urlopen(BASE + f"globe/{name}.webp", timeout=60).read())
-        with ThreadPoolExecutor(8) as pool: list(pool.map(bring, globe_names(part, old)))
+        if part == "air":                                          # an hour that is not there for every gas is left out
+            for f in list(old["frames"]):
+                try: [bring(g + f[1]) for g in old["gas"]]
+                except Exception: old["frames"].remove(f)
+        else:
+            with ThreadPoolExecutor(8) as pool: list(pool.map(bring, globe_names(part, old)))
         (site / "globe" / file).parent.mkdir(parents=True, exist_ok=True); (site / "globe" / file).write_text(json.dumps(old)); print("the globe: carried over", part)
     except Exception as e:
         print(f"the globe: no {part} this time: {e!r}")
