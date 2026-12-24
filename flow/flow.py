@@ -240,7 +240,8 @@ def hycom(kind, zero):
     for d in days:
         g = WORK / f"{d}_{kind}.webp"
         if not g.exists(): g.write_bytes(get(f"{home}{d}/{kind}.webp"))
-        q = np.asarray(Image.open(g).convert("RGB"))[i, j].copy(); q[out] = 1; q[out & land] = 0; got.append(np.ascontiguousarray(q if kind == "drift" else q[..., 0]))
+        q = np.asarray(Image.open(g).convert("RGB")); q = q[500:2500, 250:2250] if len(q) == 2500 else q; q = q[i, j].copy();      # the larger map of 24 December 2026: the old one is a part of it
+        q[out] = 1; q[out & land] = 0; got.append(np.ascontiguousarray(q if kind == "drift" else q[..., 0]))
     if len(days) < 6: raise RuntimeError(f"only {len(days)} days of {kind}")
     return [dt.datetime.fromisoformat(d) + dt.timedelta(hours=12) for d in days], got
 
