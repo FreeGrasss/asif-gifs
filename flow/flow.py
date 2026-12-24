@@ -6,7 +6,7 @@ Weather: NOAA GFS (public domain), a quarter of a degree, every three hours, fro
 Ice: the maps of the US Navy's model that the repository asif-hycom makes. Between two moments the air is worked out in between, and the lines are bits of air
 that really travel with the wind, at the speed of the clock in the picture: they flow on from picture to picture, and are not drawn anew each time.
 
-  python3 flow.py arctic|north|south|ice [film ...]     writes site/<name>.mp4 (site), .gif (forum), .jpg (still) and site/part-<view>.json for merge_parts.py
+  python3 flow.py arctic|north|south|ice|southsky|southice [film ...]     writes site/<name>.mp4 (site), .gif (forum), .jpg (still) and site/part-<view>.json for merge_parts.py
   add "data": the fields and ice maps of the last run are used again (work_flow/), to try the drawing; "short": two days only"""
 import ctypes, datetime as dt, io, json, math, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -26,8 +26,8 @@ W, H, VH, GW, GH = 1600, 984, 900, 400, 246              # the picture in the sh
 GIF, FPS, PER = (780, 480), 24, 3                        # pictures a second, pictures an hour: eight hours a second. The GIF has one picture every two hours, ten a second
 BACK, AHEAD = 48, 24 if "short" in sys.argv else 120
 R = 6371.0 * (1 + math.sin(math.radians(70)))
-VIEWS = {"arctic": (1, 6.9, (150, -330)), "north": (1, 15.4, (0, 0)), "south": (-1, 9.4, (0, 0)), "ice": (1, 4.7, (60, -40))}      # pole, km per pixel, middle of the picture in km from the Pole
-VIEW = next(a for a in sys.argv[1:] if a in VIEWS); POLE, KM, MID = VIEWS[VIEW]
+VIEWS = {"arctic": (1, 6.9, (150, -330)), "north": (1, 15.4, (0, 0)), "south": (-1, 9.4, (0, 0)), "ice": (1, 4.7, (60, -40)), "southsky": (-1, 15.4, (0, 0)), "southice": (-1, 6.5, (0, 0))}      # pole, km per pixel, middle of the picture in km from the Pole
+VIEW = next(a for a in sys.argv[1:] if a in VIEWS); POLE, KM, MID = VIEWS[VIEW]; SKY = VIEW in ("north", "southsky")
 hexes = lambda s: [(v, [int(c[i:i + 2], 16) for i in (1, 3, 5)]) for v, c in s]
 TEMP = [(-50, "#f2d6f5"), (-42, "#b98ad8"), (-34, "#6d4bb0"), (-27, "#3a3f9e"), (-20, "#2a63b8"), (-13, "#2f8fc9"), (-7, "#57b9cf"), (-2, "#a4dcd6"), (0, "#dff0dc"), (.01, "#f3e8a6"), (4, "#efc45c"), (9, "#e5923b"), (15, "#d1572f"), (22, "#9c2430"), (30, "#5a0f2a")]
 WIND = ["#0b2036", "#12456a", "#1a7a86", "#4fae6a", "#e3d24f", "#ee8a34", "#d6362f", "#8f1a78", "#f0c8f0"]
@@ -35,7 +35,7 @@ wet = lambda v: math.log1p(v / .1)                       # snow below zero, rain
 RAIN = [(-wet(8), "#ffffff"), (-wet(3), "#dbe6ff"), (-wet(1.2), "#9fb8f2"), (-wet(.4), "#6485c8"), (-wet(.1), "#3a5a86"), (0, "#1d3444"), (wet(.1), "#2a5f55"), (wet(.4), "#2f9160"), (wet(1.2), "#7cc653"), (wet(3), "#f2dc4e"), (wet(8), "#ea5b2a")]
 over = lambda c, v: list(zip(v, c)); S = "surface wind"
 #       name on the site; label in the picture; the field (see FIELDS), its colours, ticks on the scale and unit; which wind; pressure lines and letters
-FILMS = {"arctic": {
+ALL = {"arctic": {
     "temp_wind": dict(name="Temperature and wind", label="Wind + Temperature @ Surface", of="t", ramp=TEMP, ticks=[-40, -30, -20, -10, 0, 10, 20], unit="°C", press=1),
     "wind": dict(name="Wind", label="Wind @ Surface", of="speed", ramp=over(WIND, [0, 5, 9, 13, 17, 21, 26, 32, 40]), ticks=[0, 5, 10, 15, 20, 25, 30], unit="m/s", press=1),
     "pressure": dict(name="Sea level pressure", label="Wind @ Surface + Sea Level Pressure", of="p", ramp=[(950, "#3b0f4f"), (965, "#7a1f6a"), (978, "#b8456b"), (990, "#e08a6d"), (1002, "#f0d6b0"), (1013, "#f3f1e6"), (1022, "#b5d6dc"), (1032, "#5f9fc6"), (1044, "#2c5a9c"), (1060, "#14295c")], ticks=[960, 980, 1000, 1020, 1040], unit="hPa", press=1, line=(40, 60, 90)),
@@ -50,12 +50,17 @@ FILMS = {"arctic": {
     "temp_wind": dict(name="Antarctica: temperature and wind", label="Wind + Temperature @ Surface", of="t", ramp=TEMP, ticks=[-40, -30, -20, -10, 0, 10, 20], unit="°C", press=1, group="Antarctica"),
     "wind": dict(name="Antarctica: wind", label="Wind @ Surface", of="speed", ramp=over(WIND, [0, 5, 9, 13, 17, 21, 26, 32, 40]), ticks=[0, 5, 10, 15, 20, 25, 30], unit="m/s", press=1, group="Antarctica"),
     "pressure": dict(name="Antarctica: sea level pressure", label="Wind @ Surface + Sea Level Pressure", of="p", ramp=[(930, "#2a0a3c"), (950, "#5c1a66"), (965, "#a03a6e"), (978, "#d8776a"), (990, "#efc79b"), (1002, "#f5eedb"), (1012, "#cfe2e0"), (1022, "#74aecb"), (1035, "#2c5a9c")], ticks=[940, 960, 980, 1000, 1020], unit="hPa", press=1, group="Antarctica", line=(40, 60, 90))}, "ice": {
-    "ice_wind": dict(name="Ice thickness and wind", label="Wind + Ice Thickness", hycom="thick", pal="gofs", at=[0, .25, .5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5], ticks=[0, .5, 1, 1.5, 2.5, 4], unit="metres of ice", press=1, group="Ice and weather")}}[VIEW]
+    "ice_wind": dict(name="Ice thickness and wind", label="Wind + Ice Thickness", hycom="thick", pal="gofs", at=[0, .25, .5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5], ticks=[0, .5, 1, 1.5, 2.5, 4], unit="metres of ice", press=1, group="Ice and weather")}}
+# Antarctica has the same films as the Arctic (Freegrass, 24 December 2026). The new ones have a GIF with a picture every three hours, for the room on GitHub Pages
+SOUTH = lambda view, *keys: {k: {**ALL[view][k], "name": "Antarctica: " + ALL[view][k]["name"][0].lower() + ALL[view][k]["name"][1:], "gif": 3} for k in keys}
+ALL["south"].update(SOUTH("arctic", "precip", "moist", "t850")); ALL["southsky"] = SOUTH("north", *ALL["north"]); ALL["southice"] = SOUTH("ice", "ice_wind"); ALL["southice"]["ice_wind"]["hycom"] = "S_thick"
+for o in ALL["south"].values(): o["group"] = "Higher up" if "850" in o.get("wind", "") else "At the surface"
+FILMS = ALL[VIEW]
 # what is read of GFS: our name: (name, level)
 NEED = {"t": ("TMP", "2 m above ground"), "u": ("UGRD", "10 m above ground"), "w": ("VGRD", "10 m above ground"), "p": ("PRMSL", "mean sea level"), "ice": ("ICEC", "surface")}
 MORE = {"arctic": {"wet": ("PRATE", "surface"), "pwat": ("PWAT", "entire atmosphere (considered as a single layer)"), "t850": ("TMP", "850 mb"), "u850": ("UGRD", "850 mb"), "w850": ("VGRD", "850 mb")},
-        "north": {"z500": ("HGT", "500 mb"), "t10": ("TMP", "10 mb"), **{f"{a}{l}": (n, f"{l} mb") for l in (250, 500, 70, 10) for a, n in (("u", "UGRD"), ("w", "VGRD"))}}}.get(VIEW, {})
-NEED = {k: v for k, v in NEED.items() if VIEW != "north" or k == "ice"} | MORE; UA = {"User-Agent": "ASIF Charts (forum.arctic-sea-ice.net companion site)"}
+        "north": {"z500": ("HGT", "500 mb"), "t10": ("TMP", "10 mb"), **{f"{a}{l}": (n, f"{l} mb") for l in (250, 500, 70, 10) for a, n in (("u", "UGRD"), ("w", "VGRD"))}}}.get({"south": "arctic", "southsky": "north"}.get(VIEW, VIEW), {})
+NEED = {k: v for k, v in NEED.items() if not SKY or k == "ice"} | MORE; UA = {"User-Agent": "ASIF Charts (forum.arctic-sea-ice.net companion site)"}
 
 
 def place(lat, lon):
@@ -139,7 +144,7 @@ def soft(a, n):
 
 def fixed(ice):
     """Coasts, circles of latitude and the edge of the ice: drawn once."""
-    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H); c = cairo.Context(s); c.set_line_join(1); thin = .8 if VIEW == "north" else 1
+    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H); c = cairo.Context(s); c.set_line_join(1); thin = .8 if SKY else 1
     shape(c); c.set_source_rgba(0, 0, 0, .55); c.set_line_width(2.6 * thin); c.stroke_preserve(); c.set_source_rgba(1, 1, 1, .92); c.set_line_width(1.15 * thin); c.stroke()
     for la in (40, 50, 60, 70, 80):
         x, y = place(np.full(361, POLE * la), np.arange(361.)); c.move_to(x[0], y[0]); [c.line_to(a, b) for a, b in zip(x, y)]; c.set_dash([2, 9]); c.set_source_rgba(1, 1, 1, .35); c.set_line_width(1.2); c.stroke()
@@ -247,9 +252,9 @@ def hycom(kind, zero):
 
 
 def film(order, key, data, zero, marks):
-    o = dict(FILMS[key]); hours = [q[0] for q in data]; ocean = "hycom" in o; o["credit"] = ("US Navy HYCOM" + ("" if o.get("drift") else " + NOAA GFS") if ocean else "NOAA GFS") + " | ASIF Charts by FreeGrass"; ice = next(q[1]["ice"] for q in data if q[0] == 0); base = fixed(None if ocean or VIEW == "north" else ice)
+    o = dict(FILMS[key]); hours = [q[0] for q in data]; ocean = "hycom" in o; o["credit"] = ("US Navy HYCOM" + ("" if o.get("drift") else " + NOAA GFS") if ocean else "NOAA GFS") + " | ASIF Charts by FreeGrass"; ice = next(q[1]["ice"] for q in data if q[0] == 0); base = fixed(None if ocean or SKY else ice)
     if ocean:
-        P_ = json.loads((HERE / "ice.json").read_text()); days, maps = hycom(o["hycom"], zero); lo_, hi_ = {"thick": (0, 6), "open": (-20, 20)}[o["hycom"]]; rgb = lambda q: [int(q[i:i + 2], 16) for i in (1, 3, 5)]; cols = np.array([rgb(q) for q in P_["pal"][o["pal"]]], float); value = lo_ + (np.arange(256) - 2) / 253 * (hi_ - lo_)
+        P_ = json.loads((HERE / "ice.json").read_text()); days, maps = hycom(o["hycom"], zero); lo_, hi_ = {"thick": (0, 6), "open": (-20, 20)}[o["hycom"].removeprefix("S_")]; rgb = lambda q: [int(q[i:i + 2], 16) for i in (1, 3, 5)]; cols = np.array([rgb(q) for q in P_["pal"][o["pal"]]], float); value = lo_ + (np.arange(256) - 2) / 253 * (hi_ - lo_)
         paint = lambda v: np.stack([np.interp(np.interp(v, o["at"], np.linspace(0, len(cols) - 1, len(o["at"]))), np.arange(len(cols)), cols[:, k]) for k in range(3)], -1); lut = np.ascontiguousarray(paint(value).round().astype(np.uint8)); none = int(round((0 - lo_) / (hi_ - lo_) * 253)) + 2
         dark, sea = np.array([58, 62, 68], np.uint8), np.array([10, 26, 44], np.uint8); where = lambda t: float(np.clip(np.interp((t - days[0]).total_seconds(), [(q - days[0]).total_seconds() for q in days], range(len(days))), 0, len(days) - 1.0001)); n_ = len(o["at"])
         scale = ([(p, paint(np.interp(p, np.linspace(0, 1, n_), o["at"]))) for p in np.linspace(0, 1, 60)], [(float(np.interp(v, o["at"], np.linspace(0, 1, n_))), f"{v:g}".replace("-", "−")) for v in o["ticks"]])
@@ -264,8 +269,8 @@ def film(order, key, data, zero, marks):
         ramp = hexes(o["ramp"]); vals = np.linspace(ramp[0][0], ramp[-1][0], 512); lut = np.ascontiguousarray(np.stack([np.interp(vals, [r[0] for r in ramp], [r[1][k] for r in ramp]) for k in range(3)], 1).round().astype(np.uint8)); tick = o.get("marks") or [(v, f"{v:g}".replace("-", "−")) for v in o["ticks"]]; a, b = tick[0][0], tick[-1][0]
         scale = ([(p, lut[int(np.clip((a + (b - a) * p - vals[0]) / (vals[-1] - vals[0]) * 511, 0, 511))]) for p in np.linspace(0, 1, 60)], [((v - a) / (b - a), q) for v, q in tick])
     wind = o.get("wind", ""); fast = {"": 15, "850": 22, "500": 35, "250": 60, "70": 40, "10": 90}[wind]; move = 3.6 / PER / KM; push = 10 / 24 / PER / KM if o.get("drift") else move          # the drift of the ice: ten times as fast as the clock, otherwise nothing seems to move
-    n, trail, P, life, buf = (AHEAD + BACK) * PER + 1, np.zeros((H, W), np.float32), np.zeros((8500, 4), np.float32), 16. * PER, np.zeros((H, W, 4), np.uint8); C.seed(P, len(P), W, H, life); cut = (H - VH) // 2; stem = o["name"].replace(": ", "_").replace(" (", "_").replace(")", "").replace(", ", "_").replace(" ", "_").replace(".", "_"); mp4, gif, jpg = [OUT / f"{stem}.{e}" for e in ("mp4", "gif", "jpg")]
-    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{VH}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE); small = TMP / key; small.mkdir(); lines = []
+    every = o.get("gif", 2); n, trail, P, life, buf = (AHEAD + BACK) * PER + 1, np.zeros((H, W), np.float32), np.zeros((8500, 4), np.float32), 16. * PER, np.zeros((H, W, 4), np.uint8); C.seed(P, len(P), W, H, life); cut = (H - VH) // 2; stem = o["name"].replace(": ", "_").replace(" (", "_").replace(")", "").replace(", ", "_").replace(" ", "_").replace(".", "_"); mp4, gif, jpg = [OUT / f"{stem}.{e}" for e in ("mp4", "gif", "jpg")]
+    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{VH}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE); small = TMP / key; small.mkdir(); lines = []
     for k in range(-40, n):
         h = -BACK + max(k, 0) / PER; i = min(int((h + BACK) // 3), len(data) - 2); a = (h - hours[i]) / 3; A, B = data[i][1], data[i + 1][1]; mix = lambda q: (A[q] * (1 - a) + B[q] * a).astype(np.float32); now = zero + dt.timedelta(hours=h)
         if ocean: g_ = where(now); i_ = int(g_); a_ = g_ - i_
@@ -284,7 +289,7 @@ def film(order, key, data, zero, marks):
             if k % 3 == 0 or not lines: g = contourpy.contour_generator(gx, gy, soft(mix(own[0]), 3)); lines = [l for lv in own[1] for l in g.lines(lv) if len(l) > 12]
             for l in lines: c.move_to(*l[0]); [c.line_to(*q) for q in l[1::2]]
             c.set_source_rgba(*((.75, .85, .95, .38) if o.get("pal") == "lead" else (.02, .07, .13, .5))); c.set_line_width(1.5); c.stroke()
-        c.set_source_surface(base, 0, 0); c.paint(); s.flush(); keep = buf.copy() if k % (2 * PER) == 0 else None
+        c.set_source_surface(base, 0, 0); c.paint(); s.flush(); keep = buf.copy() if k % (every * PER) == 0 else None
         v_ = np.ascontiguousarray(buf[cut:cut + VH]); q = cairo.ImageSurface.create_for_data(memoryview(v_.reshape(-1)), cairo.FORMAT_RGB24, W, VH, W * 4); c = cairo.Context(q)
         if o.get("press"): c.save(); c.translate(0, -cut); letters(c, marks, h, cut, cut + VH, 1.); c.restore()
         signs(c, o, W, VH, 1., now, scale); q.flush(); ff.stdin.write(v_.tobytes())
@@ -292,15 +297,15 @@ def film(order, key, data, zero, marks):
         if keep is not None:
             q = cairo.ImageSurface.create_for_data(memoryview(keep.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(q)
             if o.get("press"): letters(c, marks, h, 0, H, 1.45)
-            signs(c, o, W, H, 1.45, now, scale); q.flush(); q.write_to_png(str(small / f"{k // (2 * PER):03d}.png"))
+            signs(c, o, W, H, 1.45, now, scale); q.flush(); q.write_to_png(str(small / f"{k // (every * PER):03d}.png"))
     ff.stdin.close(); ff.wait(); run = lambda *a: subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *a], check=True); run("-i", str(TMP / "now.png"), "-q:v", "3", str(jpg)); count = len(list(small.glob("*.png")))
-    run("-framerate", "10", "-i", str(small / "%03d.png"), "-filter_complex", f"scale={GIF[0]}:{GIF[1]}:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", "-final_delay", "120", str(gif))
+    run("-framerate", "10" if every == 2 else "7", "-i", str(small / "%03d.png"), "-filter_complex", f"scale={GIF[0]}:{GIF[1]}:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", "-final_delay", "120", str(gif))
     mb = lambda q: round(q.stat().st_size / 1e6, 1); t0, t1 = zero - dt.timedelta(hours=BACK), zero + dt.timedelta(hours=AHEAD); print(key, n, "pictures", mb(mp4), "MB video", mb(gif), "MB gif", flush=True); period = f"{t0:%Y-%m-%d} to {t1:%Y-%m-%d}"
-    return {"order": order, "group": o.get("group", "At the surface"), "name": o["name"], "period": period, "file": gif.name, "video": mp4.name, "still": jpg.name, "title": f"{o['name']}: {period}", "mb": mb(gif), "frames": n, "gif_frames": count, "width": GIF[0], "height": GIF[1], "video_width": W, "video_height": VH, "fps": FPS, "video_mb": mb(mp4), "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M")}
+    return {"order": order, "region": "Arctic" if POLE > 0 else "Antarctic", "hours": [-BACK, AHEAD], "zero": f"{zero:%Y-%m-%dT%H:%M}", "group": o.get("group", "At the surface"), "name": o["name"], "period": period, "file": gif.name, "video": mp4.name, "still": jpg.name, "title": f"{o['name']}: {period}", "mb": mb(gif), "frames": n, "gif_frames": count, "width": GIF[0], "height": GIF[1], "video_width": W, "video_height": VH, "fps": FPS, "video_mb": mb(mp4), "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M")}
 
 
 if __name__ == "__main__":
-    data, zero = load(); marks = centres(data, [q[0] for q in data]) if "p" in data[0][1] else []; items = []; first = {"arctic": 0, "ice": 10, "north": 20, "south": 30}[VIEW]
+    data, zero = load(); marks = centres(data, [q[0] for q in data]) if "p" in data[0][1] else []; items = []; first = {"arctic": 0, "ice": 10, "north": 20, "south": 30, "southice": 36, "southsky": 40}[VIEW]
     for n, key in enumerate(FILMS):
         if len(set(sys.argv) & set(FILMS)) and key not in sys.argv: continue
         try: items.append(film(first + n, key, data, zero, marks))
