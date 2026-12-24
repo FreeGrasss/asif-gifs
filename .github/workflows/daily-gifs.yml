@@ -50,12 +50,12 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { part: [weather, air] }
+      matrix: { part: [weather, air, sea, ecmwf, gdps, ukmo] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q numpy matplotlib pillow eccodes netCDF4
+      - run: pip install -q numpy matplotlib pillow eccodes netCDF4 scipy
       - run: python flow/globe.py ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         with: { name: "globe-${{ matrix.part }}", path: site, retention-days: 1, if-no-files-found: ignore }
