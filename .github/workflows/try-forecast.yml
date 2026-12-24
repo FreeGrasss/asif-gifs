@@ -10,13 +10,13 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { view: [arctic, north, south, ice, southsky, southice] }
+      matrix: { view: [arctic, south, ice] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy imageio-ffmpeg && (which ffmpeg || sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
-      - run: python flow/flow.py ${{ matrix.view }}
+      - run: python flow/flow.py ${{ matrix.view }} past temp_wind pressure ice_wind
       - if: always()
         run: |
           cd site && git init -q -b flow-${{ matrix.view }}

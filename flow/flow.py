@@ -25,6 +25,10 @@ C.ice.argtypes = [U, I, U, U, f, U, U, U, I]; C.tint.argtypes = [U, F, I, U, f];
 W, H, VH, GW, GH = 1600, 984, 900, 400, 246              # the picture in the shape of the GIF; the video is cut out of the middle, VH high; and the grid of the numbers
 GIF, FPS, PER = (780, 480), 24, 3                        # pictures a second, pictures an hour: eight hours a second. The GIF has one picture every two hours, ten a second
 BACK, AHEAD = 48, 24 if "short" in sys.argv else 120
+# "past": the last thirty days instead of the forecast (Freegrass, 24 December 2026), a picture an hour. The lines then move at a third of the clock, as many pixels
+# a picture as in the forecast: three times as fast nobody can follow them
+PAST = "past" in sys.argv; LINE = PER
+if PAST: BACK, AHEAD, PER = 720, 0, 1
 R = 6371.0 * (1 + math.sin(math.radians(70)))
 VIEWS = {"arctic": (1, 6.9, (150, -330)), "north": (1, 15.4, (0, 0)), "south": (-1, 9.4, (0, 0)), "ice": (1, 4.7, (60, -40)), "southsky": (-1, 15.4, (0, 0)), "southice": (-1, 6.5, (0, 0))}      # pole, km per pixel, middle of the picture in km from the Pole
 VIEW = next(a for a in sys.argv[1:] if a in VIEWS); POLE, KM, MID = VIEWS[VIEW]; SKY = VIEW in ("north", "southsky")
@@ -268,15 +272,15 @@ def film(order, key, data, zero, marks):
     else:
         ramp = hexes(o["ramp"]); vals = np.linspace(ramp[0][0], ramp[-1][0], 512); lut = np.ascontiguousarray(np.stack([np.interp(vals, [r[0] for r in ramp], [r[1][k] for r in ramp]) for k in range(3)], 1).round().astype(np.uint8)); tick = o.get("marks") or [(v, f"{v:g}".replace("-", "−")) for v in o["ticks"]]; a, b = tick[0][0], tick[-1][0]
         scale = ([(p, lut[int(np.clip((a + (b - a) * p - vals[0]) / (vals[-1] - vals[0]) * 511, 0, 511))]) for p in np.linspace(0, 1, 60)], [((v - a) / (b - a), q) for v, q in tick])
-    wind = o.get("wind", ""); fast = {"": 15, "850": 22, "500": 35, "250": 60, "70": 40, "10": 90}[wind]; move = 3.6 / PER / KM; push = 10 / 24 / PER / KM if o.get("drift") else move          # the drift of the ice: ten times as fast as the clock, otherwise nothing seems to move
-    every = o.get("gif", 2); n, trail, P, life, buf = (AHEAD + BACK) * PER + 1, np.zeros((H, W), np.float32), np.zeros((8500, 4), np.float32), 16. * PER, np.zeros((H, W, 4), np.uint8); C.seed(P, len(P), W, H, life); cut = (H - VH) // 2; stem = o["name"].replace(": ", "_").replace(" (", "_").replace(")", "").replace(", ", "_").replace(" ", "_").replace(".", "_"); mp4, gif, jpg = [OUT / f"{stem}.{e}" for e in ("mp4", "gif", "jpg")]
+    wind = o.get("wind", ""); fast = {"": 15, "850": 22, "500": 35, "250": 60, "70": 40, "10": 90}[wind]; move = 3.6 / LINE / KM; push = 10 / 24 / LINE / KM if o.get("drift") else move          # the drift of the ice: ten times as fast as the clock, otherwise nothing seems to move
+    every = 12 if PAST else o.get("gif", 2); n, trail, P, life, buf = (AHEAD + BACK) * PER + 1, np.zeros((H, W), np.float32), np.zeros((8500, 4), np.float32), 16. * LINE, np.zeros((H, W, 4), np.uint8); C.seed(P, len(P), W, H, life); cut = (H - VH) // 2; stem = o["name"].replace(": ", "_").replace(" (", "_").replace(")", "").replace(", ", "_").replace(" ", "_").replace(".", "_"); mp4, gif, jpg = [OUT / f"{stem}.{e}" for e in ("mp4", "gif", "jpg")]
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{VH}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)], stdin=subprocess.PIPE); small = TMP / key; small.mkdir(); lines = []
     for k in range(-40, n):
         h = -BACK + max(k, 0) / PER; i = min(int((h + BACK) // 3), len(data) - 2); a = (h - hours[i]) / 3; A, B = data[i][1], data[i + 1][1]; mix = lambda q: (A[q] * (1 - a) + B[q] * a).astype(np.float32); now = zero + dt.timedelta(hours=h)
         if ocean: g_ = where(now); i_ = int(g_); a_ = g_ - i_
         if o.get("drift"): u, v = [(dr[i_][q] * (1 - a_) + dr[i_ + 1][q] * a_).astype(np.float32) * z for q, z in ((0, 1.), (1, -1.))]
         else: u, v = mix("u" + wind), mix("v" + wind)
-        C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * push).astype(np.float32)), np.ascontiguousarray((v * SCALE * push).astype(np.float32)), GW, GH, .5 ** (1 / (2.8 * PER)), life, .95, *((3 * push, 30 * push) if o.get("drift") else (.12 * fast * move, fast * move)))
+        C.step(trail, W, H, P, len(P), np.ascontiguousarray((u * SCALE * push).astype(np.float32)), np.ascontiguousarray((v * SCALE * push).astype(np.float32)), GW, GH, .5 ** (1 / (2.8 * LINE)), life, .95, *((3 * push, 30 * push) if o.get("drift") else (.12 * fast * move, fast * move)))
         if k < 0: continue
         if o.get("depth"): C.floor_leads(buf, W * H, deep, maps[i_], maps[i_ + 1], a_, 129 + 12.65 * 1.2, 129 + 12.65 * 7, np.array([255, 214, 40], np.uint8))
         elif ocean: C.ice(buf, W * H, maps[i_], maps[i_ + 1], a_, lut, dark, sea, none)
@@ -286,14 +290,14 @@ def film(order, key, data, zero, marks):
             bare = buf.copy(); q = cairo.ImageSurface.create_for_data(memoryview(bare.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(q); c.set_source_surface(base, 0, 0); c.paint_with_alpha(.6); q.flush(); q.write_to_png(str(TMP / "header.png")); subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(TMP / "header.png"), "-q:v", "4", str(OUT / "header.jpg")], check=True)
         s = cairo.ImageSurface.create_for_data(memoryview(buf.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(s); c.set_line_join(1); own = o.get("lines") or (("p", range(920, 1070, 8)) if o.get("press") else None)
         if own:
-            if k % 3 == 0 or not lines: g = contourpy.contour_generator(gx, gy, soft(mix(own[0]), 3)); lines = [l for lv in own[1] for l in g.lines(lv) if len(l) > 12]
+            if k % PER == 0 or not lines: g = contourpy.contour_generator(gx, gy, soft(mix(own[0]), 3)); lines = [l for lv in own[1] for l in g.lines(lv) if len(l) > 12]
             for l in lines: c.move_to(*l[0]); [c.line_to(*q) for q in l[1::2]]
             c.set_source_rgba(*((.75, .85, .95, .38) if o.get("pal") == "lead" else (.02, .07, .13, .5))); c.set_line_width(1.5); c.stroke()
         c.set_source_surface(base, 0, 0); c.paint(); s.flush(); keep = buf.copy() if k % (every * PER) == 0 else None
         v_ = np.ascontiguousarray(buf[cut:cut + VH]); q = cairo.ImageSurface.create_for_data(memoryview(v_.reshape(-1)), cairo.FORMAT_RGB24, W, VH, W * 4); c = cairo.Context(q)
         if o.get("press"): c.save(); c.translate(0, -cut); letters(c, marks, h, cut, cut + VH, 1.); c.restore()
         signs(c, o, W, VH, 1., now, scale); q.flush(); ff.stdin.write(v_.tobytes())
-        if k == BACK * PER: q.write_to_png(str(TMP / "now.png"))
+        if k == min(BACK * PER, n - 1): q.write_to_png(str(TMP / "now.png"))
         if keep is not None:
             q = cairo.ImageSurface.create_for_data(memoryview(keep.reshape(-1)), cairo.FORMAT_RGB24, W, H, W * 4); c = cairo.Context(q)
             if o.get("press"): letters(c, marks, h, 0, H, 1.45)
