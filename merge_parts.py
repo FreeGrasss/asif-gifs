@@ -1,51 +1,18 @@
-"""Puts the animations of all parallel jobs together into one site/ folder with one index.json."""
-import datetime as dt
-import json
+"""Puts the pictures (pictures.py) and the forecast (forecast.py) together in site/. What failed this time stays as it was."""
+import datetime as dt, json, subprocess, sys, urllib.request
 from pathlib import Path
 
-site = Path("site")
-items = []
-for part in sorted(site.glob("part-*.json")):
-    items += json.loads(part.read_text())
-    part.unlink()
-# a view that failed this time keeps its last films, unless they are more than a day and a half old
-import urllib.parse, urllib.request
-BASE = "https://freegrasss.github.io/asif-gifs/"
-if items:
-    try:
-        have = {i["order"] for i in items}
-        for i in json.loads(urllib.request.urlopen(BASE + "index.json", timeout=60).read())["items"]:
-            made = dt.datetime.fromisoformat(i["updated"]).replace(tzinfo=dt.timezone.utc)
-            if i.get("video_height") == 900 and not i["name"].startswith("Leads") and i["order"] not in have and dt.datetime.now(dt.timezone.utc) - made < dt.timedelta(hours=36):
-                for k in ("file", "video", "still"): (site / i[k]).write_bytes(urllib.request.urlopen(BASE + urllib.parse.quote(i[k]), timeout=180).read())
-                items.append(i); print("carried over:", i["name"])
-    except Exception as e:
-        print(f"nothing carried over: {e!r}")
-    try:                                                     # the picture behind the title of the site
-        if not (site / "header.jpg").exists(): (site / "header.jpg").write_bytes(urllib.request.urlopen(BASE + "header.jpg", timeout=60).read())
-    except Exception as e:
-        print(f"no header picture: {e!r}")
-if not items:
-    raise SystemExit("No animations were made: keeping the site as it is.")
-items.sort(key=lambda i: i["order"])
-# small previews for the front page of ASIF Charts (about 15 KB instead of 200 KB)
-try:
-    import subprocess, sys
+site, BASE = Path("site"), "https://freegrasss.github.io/asif-gifs/"; site.mkdir(exist_ok=True)
+if not any(site.iterdir()): raise SystemExit("nothing new: the site stays as it is")
+for name in ("header.jpg", "weather.jpg", "weather.json"):
+    if not (site / name).exists():
+        try: (site / name).write_bytes(urllib.request.urlopen(BASE + name, timeout=60).read()); print("kept from last time:", name)
+        except Exception as e: print(f"no {name}: {e!r}")
+if (site / "weather.jpg").exists():
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=True)
     from PIL import Image
-    (site / "thumbs").mkdir(exist_ok=True)
-    for i in items:
-        if i.get("still") and (site / i["still"]).exists():
-            im = Image.open(site / i["still"]).convert("RGB"); im.thumbnail((320, 320)); im.save(site / "thumbs" / i["still"], quality=80)
-            i["thumb"] = "thumbs/" + i["still"]
-except Exception as e:
-    print(f"no previews this time: {e!r}")
-(site / "index.json").write_text(json.dumps({"updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-                                             "items": items}, indent=1))
-(site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF animations</title>"
-                                 "<p>Daily animations of <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>ASIF Charts</a>.</p>"
-                                 + "".join(f"<p><a href='{i['file']}'>{i['title']}</a> ({i['mb']} MB)</p>" for i in items))
-print(f"{len(items)} animations, {sum(i['mb'] for i in items):.0f} MB of GIFs")
+    im = Image.open(site / "weather.jpg").convert("RGB"); im.thumbnail((480, 480)); im.save(site / "weather-small.jpg", quality=82)
+(site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF Charts: the forecast</title><p>The weather films are gone. The <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>weather map of ASIF Charts</a> does all they did, and more. You can make a GIF there of any place and any period.</p>")
 
 # The forecast maps come from their own job (forecast.py). If it failed this time, the last maps are carried over
 # from the published site, unless they are more than a day and a half old: an old forecast is worse than none.

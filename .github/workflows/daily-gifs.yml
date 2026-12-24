@@ -1,16 +1,16 @@
-name: Daily animations
-# Makes the weather animations four times a day, when a new run of NOAA's GFS is complete, and publishes them as this
-# repository's website. GitHub Pages replaces the whole site on each run, so nothing piles up anywhere.
-# Until 23 December 2026 this was done with screenshots of Nullschool (Freegrass's own generator; see the history of this repository).
+name: Forecast and pictures
+# Four times a day, when a new run of NOAA's GFS is complete: the forecast in words, the maps for the mountain glaciers, the forecast at the weather stations,
+# and two pictures for ASIF Charts: the wind of now behind the title (header.jpg) and the weather of now for the front page (weather.jpg).
+# The films that were made here until 25 December 2026 are gone: the weather map of the site draws everything itself (Freegrass's decision).
 on:
   schedule:
     - cron: "55 4,10,16,22 * * *"
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["flow/**", "merge_parts.py", "forecast.py", "words.py", ".github/workflows/daily-gifs.yml"]
+    paths: ["flow/**", "merge_parts.py", "pictures.py", "forecast.py", "words.py", ".github/workflows/daily-gifs.yml"]
 permissions:
-  contents: write   # only for the small 'stills' branch below
+  contents: read
   pages: write
   id-token: write
 concurrency: { group: pages, cancel-in-progress: false }   # a new run waits: GitHub starts the planned ones hours late, and they used to push a run aside that was almost ready
@@ -20,13 +20,14 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { view: [arctic, north, south, ice, southsky, southice] }
+      matrix: { view: [arctic] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy imageio-ffmpeg && (which ffmpeg || sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
-      - run: python flow/flow.py ${{ matrix.view }}
+      - run: python flow/flow.py ${{ matrix.view }} temp_wind wind short
+      - run: python pictures.py      # keeps the two pictures, not the films
       - uses: actions/upload-artifact@v4
         with: { name: "part-${{ matrix.view }}", path: site, retention-days: 1 }
   forecast:
@@ -65,12 +66,3 @@ jobs:
       - if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
         with: { artifact_name: "github-pages-${{ github.run_attempt }}" }
-      - name: Keep the still pictures on the 'stills' branch (one commit, replaced every run), for checking
-        if: always()
-        run: |
-          mkdir -p /tmp/stills && cp site/*.jpg site/index.json /tmp/stills/ 2>/dev/null || exit 0
-          mkdir -p /tmp/stills/forecast && cp site/forecast/*.jpg site/forecast/*.png site/forecast/places.json /tmp/stills/forecast/ 2>/dev/null; cp site/forecast.json /tmp/stills/ 2>/dev/null || true
-          cd /tmp/stills && git init -q -b stills
-          git -c user.name="asif-gifs" -c user.email="actions@github.com" add -A
-          git -c user.name="asif-gifs" -c user.email="actions@github.com" commit -qm "Stills of the latest animations"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" stills

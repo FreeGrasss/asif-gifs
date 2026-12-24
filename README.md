@@ -1,12 +1,10 @@
-# ASIF animations
+# Forecast and pictures for ASIF Charts
 
-The weather animations of [ASIF Charts](https://freegrasss.github.io/asif-charts-demo/): eighteen films of the last two days and the next five,
-drawn from the numbers of the weather model themselves.
+Until 25 December 2026 this repository made the weather films of [ASIF Charts](https://freegrasss.github.io/asif-charts-demo/). The weather map of the site draws all of that itself now, from the numbers of
+[asif-globe](https://github.com/FreeGrasss/asif-globe). What is left here, four times a day:
 
-- `flow/flow.py` and `flow/flow.c`: make the films (Arctic, northern hemisphere, Antarctica, and the ice of the US Navy's HYCOM model under the weather), each as a video for the site and a GIF of 780 by 480 for the forum. The list of films, their colours and labels is at the top of `flow.py`.
 - `forecast.py`, `words.py`: the forecast in words, the maps for the mountain glaciers and the forecast at the weather stations (ECMWF and GFS).
-- `.github/workflows/daily-gifs.yml`: runs four times a day and publishes the result. The website is replaced on every run, so nothing old is stored.
-- `.github/workflows/try-forecast.yml`: test lane; run it by hand on a branch, the films land on the branches `flow-<view>`.
+- `flow/`, `pictures.py`: the wind of now behind the title of the site, and the weather of now for the front page.
+- `merge_parts.py`, `.github/workflows/daily-gifs.yml`: put it together and publish it. The website is replaced on every run.
 
-Data: NOAA GFS (public domain), ECMWF open data (CC BY 4.0), US Navy ESPC-D V02 through HYCOM.org, Natural Earth.
-Until 23 December 2026 the animations were made with Freegrass's own generator from screenshots of earth.nullschool.net by Cameron Beccario; it is in the history of this repository.
+The code of the films is still in `flow/flow.py`. Data: NOAA GFS (public domain), ECMWF open data (CC BY 4.0), Natural Earth.
