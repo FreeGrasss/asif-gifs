@@ -1,17 +1,13 @@
 """Puts the pictures (pictures.py) and the forecast (forecast.py) together in site/. What failed this time stays as it was."""
-import datetime as dt, json, subprocess, sys, urllib.request
+import datetime as dt, json, urllib.request
 from pathlib import Path
 
 site, BASE = Path("site"), "https://freegrasss.github.io/asif-gifs/"; site.mkdir(exist_ok=True)
 if not any(site.iterdir()): raise SystemExit("nothing new: the site stays as it is")
-for name in ("header.jpg", "weather.jpg", "weather.json"):
+for name in ("header.jpg", "weather.jpg", "weather-small.jpg", "weather.json"):
     if not (site / name).exists():
         try: (site / name).write_bytes(urllib.request.urlopen(BASE + name, timeout=60).read()); print("kept from last time:", name)
         except Exception as e: print(f"no {name}: {e!r}")
-if (site / "weather.jpg").exists():
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=True)
-    from PIL import Image
-    im = Image.open(site / "weather.jpg").convert("RGB"); im.thumbnail((480, 480)); im.save(site / "weather-small.jpg", quality=82)
 (site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF Charts: the forecast</title><p>The weather films are gone. The <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>weather map of ASIF Charts</a> does all they did, and more. You can make a GIF there of any place and any period.</p>")
 
 # The forecast maps come from their own job (forecast.py). If it failed this time, the last maps are carried over
