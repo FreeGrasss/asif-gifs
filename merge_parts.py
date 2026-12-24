@@ -71,28 +71,5 @@ if not (site / "forecast.json").exists():
     except Exception as e:
         print(f"no forecast maps this time: {e!r}")
 
-# The globe: a part that failed keeps its last pictures, for a day and a half (the gases four days: flow/globe.py looks after those itself too).
-from concurrent.futures import ThreadPoolExecutor
-def globe_names(part, old):
-    if part == "air": return [g + n for _, n in old["frames"] for g in old["gas"]]
-    if part == "sea": return ["sea/land"] + [f"sea/{n}w" for _, n in old["waves"]] + [f"sea/{n}c" for _, n in old["currents"]]
-    d = "" if part == "weather" else part + "/"; L = old.get("layers"); sets = ["", "p"] + ["j"] * (not L or "jet" in L or "water" in L) + ["r"] * (not L or "rain" in L)
-    return [d + h + n + k for h in (("", "h/") if old.get("fine") else ("",)) for _, n in old["frames"] for k in sets] + ["ice"] * (part == "weather")
-for part, file, hours in (("weather", "weather.json", 36), ("air", "air.json", 96), ("sea", "sea/sea.json", 36), ("ecmwf", "ecmwf/weather.json", 36), ("gdps", "gdps/weather.json", 48), ("ukmo", "ukmo/weather.json", 48)):
-    if (site / "globe" / file).exists(): continue
-    try:
-        old = json.loads(urllib.request.urlopen(BASE + "globe/" + file, timeout=60).read()); made = dt.datetime.fromisoformat(old["run"].replace("Z", "+00:00"))
-        if dt.datetime.now(dt.timezone.utc) - made > dt.timedelta(hours=hours): continue
-        def bring(name): f = site / "globe" / (name + ".webp"); f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(urllib.request.urlopen(BASE + f"globe/{name}.webp", timeout=60).read())
-        if part == "air":                                          # an hour that is not there for every gas is left out
-            for f in list(old["frames"]):
-                try: [bring(g + f[1]) for g in old["gas"]]
-                except Exception: old["frames"].remove(f)
-        else:
-            with ThreadPoolExecutor(8) as pool: list(pool.map(bring, globe_names(part, old)))
-        (site / "globe" / file).parent.mkdir(parents=True, exist_ok=True); (site / "globe" / file).write_text(json.dumps(old)); print("the globe: carried over", part)
-    except Exception as e:
-        print(f"the globe: no {part} this time: {e!r}")
-
 size = sum(f.stat().st_size for f in site.rglob("*") if f.is_file()) / 1e6
 print(f"the whole site: {size:.0f} MB (GitHub allows 1000)")
