@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { view: [south, southsky, southice] }
+      matrix: { view: [arctic, north, south, ice, southsky, southice] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
