@@ -230,9 +230,12 @@ def air():
     try:
         d = {k: tries(lambda k=k: nc.Dataset(NASA + k + ".latest")) for k in (GHG, COL)}; T = {k: [dt.datetime(*x.timetuple()[:5]) for x in nc.num2date(v["time"][:], v["time"].units)] for k, v in d.items()}; run = f"{T[GHG][0]:%Y-%m-%dT%H}:00Z"
         if old and old["run"] == run: return keep(old)                  # nothing new: don't ask NASA for it again
-        last = T[COL][-1] + dt.timedelta(minutes=45); times = [t for t in T[GHG] if t <= last]; gas = {}
+        times = T[GHG]; gas = {}; places = {}
+        for k in (GHG, COL):                                            # where each of these hours lies in the file: always the same number of steps apart (the second file is a mean per hour, at half past)
+            q = [int(np.argmin([abs((x - t).total_seconds()) for x in T[k]])) for t in times]; step = int(np.median(np.diff(q))); mid = len(q) // 2; places[k] = [q[mid] + (i - mid) * step for i in range(len(q))]
+        use = [i for i in range(len(times)) if all(0 <= places[k][i] < len(T[k]) for k in places)]; times = [times[i] for i in use]; places = {k: [v[i] for i in use] for k, v in places.items()}; print("hours", len(times), "of", len(T[GHG]), {k[:3]: (str(v[0]), str(v[-1]), len(v)) for k, v in T.items()}, flush=True)
         for g, (src, names, k, r, _) in GAS.items():
-            t0 = time.time(); at = [int(np.argmin([abs((x - t).total_seconds()) for x in T[src]])) for t in times]; step = at[1] - at[0]; maps = []
+            t0 = time.time(); at = places[src]; step = at[1] - at[0]; maps = []
             for i in range(0, len(times), 5):
                 part = at[i:i + 5]
                 def ask(): return sum(np.ma.filled(d[src][n][part[0]:part[-1] + 1:max(1, step), ::2, ::2].astype(float), np.nan) for n in names)
