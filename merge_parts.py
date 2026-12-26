@@ -8,7 +8,7 @@ for name in ("header.jpg", "weather.jpg", "weather-small.jpg", "weather.json"):
     if not (site / name).exists():
         try: (site / name).write_bytes(urllib.request.urlopen(BASE + name, timeout=60).read()); print("kept from last time:", name)
         except Exception as e: print(f"no {name}: {e!r}")
-(site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF Charts: the forecast</title><p>The weather films are gone. The <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>weather map of ASIF Charts</a> does all they did, and more. You can make a GIF there of any place and any period.</p>")
+(site / "index.html").write_text("<!DOCTYPE html><meta charset='utf-8'><title>ASIF Charts: the forecast</title><p>The weather films are gone. The <a href='https://asif-charts.github.io/weather.html'>weather map of ASIF Charts</a> does all they did, and more. You can make a GIF there of any place and any period.</p>")
 
 # The forecast maps come from their own job (forecast.py). If it failed this time, the last maps are carried over
 # from the published site, unless they are more than a day and a half old: an old forecast is worse than none.

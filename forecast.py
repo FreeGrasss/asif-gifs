@@ -68,7 +68,7 @@ PLACES = [("North Pole", 90, 0), ("Longyearbyen, Svalbard", 78.25, 15.47), ("Ale
           ("Station Nord, Greenland", 81.6, -16.65), ("Utqiagvik (Barrow), Alaska", 71.29, -156.77), ("Tiksi, Laptev Sea", 71.7, 128.9),
           ("Wrangel Island", 70.98, -178.65), ("Summit, Greenland ice sheet", 72.58, -38.45), ("Ostrov Vize, Kara Sea", 79.48, 76.98),
           ("Amundsen-Scott, South Pole", -90, 0), ("McMurdo, Ross Sea", -77.85, 166.67), ("Rothera, Antarctic Peninsula", -67.57, -68.12)]
-STATIONS_URL = "https://freegrasss.github.io/asif-charts-demo/charts/stations/stations.json"
+STATIONS_URL = "https://asif-charts.github.io/charts/stations/stations.json"
 STATIONS = []                                               # filled at the start of a run, see stations()
 
 

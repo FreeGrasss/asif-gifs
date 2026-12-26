@@ -1,6 +1,6 @@
 # Forecast and pictures for ASIF Charts
 
-Until 25 December 2026 this repository made the weather films of [ASIF Charts](https://freegrasss.github.io/asif-charts-demo/). The weather map of the site draws all of that itself now, from the numbers of
+Until 25 December 2026 this repository made the weather films of [ASIF Charts](https://asif-charts.github.io/). The weather map of the site draws all of that itself now, from the numbers of
 [asif-globe](https://github.com/FreeGrasss/asif-globe). What is left here, four times a day:
 
 - `forecast.py`, `words.py`: the forecast in words, the maps for the mountain glaciers and the forecast at the weather stations (ECMWF and GFS).
